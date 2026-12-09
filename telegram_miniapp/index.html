@@ -32,7 +32,7 @@
         yangi ikonka: tools/fonts/subset_icons.py dagi NOMLAR ga qo'shib,
         skriptni qayta ishga tushiring.
     -->
-    <link rel="preload" href="vendor/fonts/material-symbols.woff2?v=1" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="vendor/fonts/material-symbols.woff2?v=3" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="vendor/fonts/fonts.css?v=1">
     <!-- Telegram WebApp SDK -->
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -45,7 +45,7 @@
     <!-- Custom Stitch Styles -->
     <link rel="stylesheet" href="styles.css?v=7.8">
     <link rel="stylesheet" href="splash.css?v=1">
-    <link rel="stylesheet" href="theme-tong.css?v=3">
+    <link rel="stylesheet" href="theme-tong.css?v=4">
     <!-- Tailwind ENG OXIRIDA: CDN versiyasi ham o'z CSS'ini shu yerga qo'shardi
          va styles.css'dan ustun turardi (masalan, .hidden .nav-btn'ni yashiradi).
          Tartib o'zgarsa, yashirin tugmalar ko'rinib qoladi. -->
@@ -774,6 +774,7 @@
                 <input type="file" id="childImageInput" accept="image/*" class="hidden" onchange="handleChildImageSelected(event)">
                 <button onclick="document.getElementById('childImageInput').click()" class="p-2 rounded-xl bg-slate-800/70 border border-slate-700 text-slate-300 hover:text-purple-400 hover:border-purple-500/40 transition" title="Mashq rasmini yuklash">📷</button>
                 <select id="childAiSubject" class="bg-slate-900/90 border border-slate-700 rounded-xl px-2 py-2.5 text-[10px] text-white focus:outline-none focus:border-indigo-500" onchange="currentChildSubject=this.value"><option>Matematika</option><option>Ona tili</option><option>Ingliz tili</option><option>Fizika</option><option>Kimyo</option><option>Biologiya</option><option>Tarix</option><option>Umumiy</option></select>
+                <button id="childMicBtn" type="button" onclick="qalqonOvozBosildi()" class="mikrofon-tugma p-2 rounded-xl bg-slate-800/70 border border-slate-700 text-slate-300 transition" title="Ovoz bilan so'rash" aria-label="Ovoz bilan so'rash">🎙</button>
                 <input type="text" id="childAiInput" placeholder="Savolingni yoz..." class="flex-1 bg-slate-900/90 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition" onkeypress="if(event.key==='Enter') handleChildAiSend()">
                 <button onclick="handleChildAiSend()" class="p-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white text-xs font-bold transition shadow-md shadow-indigo-500/20">
                     ➤
@@ -1331,6 +1332,28 @@
                 <span>Tizim Sozlamalari & Ma'lumotlar</span>
             </h2>
             <span class="text-[10px] text-cyan-400 font-mono font-bold">Qalqon AI</span>
+        </div>
+
+        <!-- Pro tarif — menyuda doim turadi (egasi talabi, 2026-12-09). -->
+        <div onclick="qalqonProOch()" class="sozlama-pro glass-panel p-3.5 flex items-center justify-between cursor-pointer">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl flex items-center justify-center text-lg sozlama-pro-belgi">💎</div>
+                <div>
+                    <div class="text-xs font-bold text-white">Qalqon Pro</div>
+                    <div class="text-[10px] text-slate-400">Hozir hamma uchun bepul — imkoniyatlarni ko'ring</div>
+                </div>
+            </div>
+            <span class="text-slate-500 text-sm font-bold">›</span>
+        </div>
+        <div onclick="qalqonAsosiyEkranga()" class="glass-panel p-3.5 flex items-center justify-between cursor-pointer">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 text-lg">📲</div>
+                <div>
+                    <div class="text-xs font-bold text-white">Telefon ekraniga qo'shish</div>
+                    <div class="text-[10px] text-slate-400">Ilova bir bosishda ochiladi</div>
+                </div>
+            </div>
+            <span class="text-slate-500 text-sm font-bold">›</span>
         </div>
 
         <!-- 1. Dastur Haqida & Bizning Maqsadimiz -->
@@ -2426,6 +2449,69 @@
     </div>
 
     <!-- ℹ️ MODAL: DASTUR HAQIDA & ASOSIY MAQSAD (POYLOQCHILIK EMAS — MEHR VA XAVFSIZLIK) -->
+    <!-- PRO TARIF (imkoniyatlar.js qalqonProOch) -->
+    <div id="modal-pro" class="subpage-modal space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+            <button onclick="closeSubpage()" class="text-xs font-bold text-emerald-400">← Orqaga</button>
+            <h2 class="text-xs font-bold text-white">Qalqon Pro</h2>
+            <span class="w-8"></span>
+        </div>
+        <div id="proOynaIchi" class="space-y-3"></div>
+    </div>
+
+    <!-- 2 DAQIQADA ULASH (imkoniyatlar.js qalqonUlashOch) -->
+    <div id="modal-ulash" class="subpage-modal space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+            <button onclick="closeSubpage()" class="text-xs font-bold text-emerald-400">← Orqaga</button>
+            <h2 class="text-xs font-bold text-white">Farzandni ulash</h2>
+            <span class="w-8"></span>
+        </div>
+        <div class="ulash-nuqtalar" aria-hidden="true"><i class="ulash-nuqta faol"></i><i class="ulash-nuqta"></i><i class="ulash-nuqta"></i></div>
+
+        <div class="ulash-qadam ulash-karta" data-q="1">
+            <div class="ulash-sarlavha">Farzandingiz kim?</div>
+            <label class="ulash-yorliq" for="ulashIsm">Ismi</label>
+            <input id="ulashIsm" type="text" maxlength="40" autocomplete="off" placeholder="Masalan, Madina" class="ulash-kirit">
+            <label class="ulash-yorliq" for="ulashSinf">Sinfi</label>
+            <select id="ulashSinf" class="ulash-kirit">
+                <option value="1">1-sinf</option><option value="2">2-sinf</option><option value="3">3-sinf</option><option value="4">4-sinf</option>
+                <option value="5" selected>5-sinf</option><option value="6">6-sinf</option><option value="7">7-sinf</option><option value="8">8-sinf</option>
+                <option value="9">9-sinf</option><option value="10">10-sinf</option><option value="11">11-sinf</option>
+            </select>
+            <div class="ulash-yorliq">Farzandning telefoni</div>
+            <button type="button" class="ulash-usul asosiy" onclick="qalqonUlashBoshla('android')">
+                <span class="material-symbols-outlined">android</span>
+                <span><b>Android — to'liq himoya</b><small>Joylashuv fonda ham keladi, SOS, ekran vaqti</small></span>
+            </button>
+            <button type="button" class="ulash-usul" onclick="qalqonUlashBoshla('telegram')">
+                <span class="material-symbols-outlined">chat</span>
+                <span><b>Faqat Telegram</b><small>iPhone yoki ilova o'rnatib bo'lmasa</small></span>
+            </button>
+            <div id="ulashXato" class="ulash-xato" role="alert"></div>
+            <button type="button" class="ulash-boshqa" onclick="openSubpage('modal-add-child')">Boshqa usul: oila kodi bilan</button>
+        </div>
+
+        <div class="ulash-qadam ulash-karta hidden" data-q="2">
+            <div class="ulash-sarlavha">Farzandingiz shuni ochsin</div>
+            <div id="ulashQr" class="ulash-qr" aria-label="Ulash QR kodi"></div>
+            <div class="ulash-kod-qator">Kod: <b id="ulashKod"></b></div>
+            <p id="ulashIzoh" class="ulash-izoh"></p>
+            <button type="button" id="ulashYubor" class="ulash-usul asosiy markaz">
+                <span class="material-symbols-outlined">chat</span><span><b>Telegram'da farzandga yuborish</b></span>
+            </button>
+            <div id="ulashKutish" class="ulash-kutish" aria-live="polite"></div>
+        </div>
+
+        <div class="ulash-qadam ulash-karta hidden" data-q="3">
+            <div class="ulash-tayyor-belgi">✅</div>
+            <div id="ulashTayyor" class="ulash-sarlavha markaz"></div>
+            <p class="ulash-izoh markaz">Endi uy va maktabni belgilang — farzandingiz yetib borganda o'zi xabar keladi.</p>
+            <button type="button" class="ulash-usul asosiy markaz" onclick="closeSubpage(); if (typeof switchTab === 'function') switchTab('tab-radar');">
+                <span class="material-symbols-outlined">map</span><span><b>Uy va maktabni belgilash</b></span>
+            </button>
+        </div>
+    </div>
+
     <div id="modal-about" class="subpage-modal space-y-4">
         <div class="flex items-center justify-between pb-3 border-b border-slate-800">
             <button onclick="closeSubpage()" class="text-xs font-bold text-emerald-400" data-i18n="backBtn">← Orqaga</button>
@@ -2565,7 +2651,7 @@
         <div class="glass-card p-4 space-y-3">
             <div class="flex items-center justify-between">
                 <h3 class="text-xs font-bold text-white">👧 Farzandlarim</h3>
-                <button onclick="openSubpage('modal-add-child')" class="text-[10px] text-cyan-400 font-bold hover:underline">+ Qo'shish</button>
+                <button onclick="qalqonUlashOch()" class="text-[10px] text-cyan-400 font-bold hover:underline">+ Ulash</button>
             </div>
             <div id="myFamilyKids" class="space-y-2"></div>
         </div>
@@ -2749,7 +2835,7 @@
              lekin uni ochadigan birorta tugma yo'q edi - ya'ni formaga
              umuman kirib bo'lmasdi. -->
         <div class="grid grid-cols-2 gap-2">
-            <button onclick="openSubpage('modal-add-child')" class="py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold text-[11px] hover:bg-emerald-500/25 transition">
+            <button onclick="qalqonUlashOch()" class="py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold text-[11px] hover:bg-emerald-500/25 transition">
                 &#10133; Farzand qo'shish
             </button>
             <button onclick="openSubpage('modal-child-profile')" class="py-2.5 rounded-xl bg-sky-500/15 border border-sky-500/40 text-sky-300 font-bold text-[11px] hover:bg-sky-500/25 transition">
@@ -3003,7 +3089,7 @@
         }
         var ruOrinbosar = function () {
             if (!ruKerakmi()) return;
-            yukla('i18n_ru.js?v=5').then(function () {
+            yukla('i18n_ru.js?v=6').then(function () {
                 if (window.qalqonApplyRu !== ruOrinbosar) window.qalqonApplyRu();
             }).catch(function (e) { console.error(e); });
         };
@@ -3019,7 +3105,10 @@
         });
     })();
     </script>
-    <script src="app.js?v=12.0"></script>
+    <script src="app.js?v=12.1"></script>
+    <!-- Yangi imkoniyatlar (2026-12-09): Pro oynasi, 2 daqiqada ulash, ovozli
+         savol, telefon ekraniga belgi. app.js dan KEYIN yuklanadi. -->
+    <script src="imkoniyatlar.js?v=1" defer></script>
     <script src="chat.js?v=2"></script>
     <script src="advice.js?v=1"></script>
 </body>

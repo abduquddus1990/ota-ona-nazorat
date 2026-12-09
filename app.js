@@ -2539,6 +2539,8 @@ function appendChildAiMessage(htmlContent, hisobot) {
     `;
     if (hisobot) aiShikoyatQosh(msg.lastElementChild, hisobot);
     thread.appendChild(msg);
+    // Haqiqiy AI javobi "yozilayotgandek" ochiladi (imkoniyatlar.js).
+    if (hisobot && typeof qalqonYozibChiq === 'function') qalqonYozibChiq(msg.lastElementChild, thread);
     thread.scrollTop = thread.scrollHeight;
     return msg;
 }
@@ -5273,8 +5275,8 @@ async function maybeShowOnboarding() {
             ogoh: false,
             sarlavha: "Farzandingizni qo'shing",
             matn: "Farzand ismini kiriting — tizim bir martalik kod beradi. O'sha kodni uning telefonidagi Qalqon ilovasiga kiritasiz.",
-            tugma: "Farzand qo'shish",
-            amal: "openSubpage('modal-add-child')"
+            tugma: "Farzandni ulash — 2 daqiqa",
+            amal: "qalqonUlashOch()"
         });
         qadamlar.push({
             n: qadamlar.length + 1,
@@ -5890,7 +5892,10 @@ function boshEkranniChiz() {
     if (!kids.length) {
         el('boshSarlavha').textContent = 'Farzandingizni ulang';
         el('boshIsm').textContent = '—';
-        el('boshVaqt').textContent = "Farzand bo'limida «Farzand qo'shish» ni bosing";
+        el('boshVaqt').textContent = "Ism yozasiz, farzand havolani bosadi — tamom";
+        // Farzand yo'q — asosiy tugma ulash ustasini ochadi (2026-12-09).
+        const sb = document.getElementById('boshSoraBtn');
+        if (sb) { sb.textContent = "👶 Farzandni ulash — 2 daqiqa"; sb.onclick = () => qalqonUlashOch(); }
         el('boshHolat').textContent = '';
         el('boshBoshqalar').innerHTML = '';
         el('boshBugun').innerHTML = '';
@@ -5899,9 +5904,12 @@ function boshEkranniChiz() {
     const tanlangan = childrenDatabase && childrenDatabase[currentChildKey];
     const k = kids.find(x => tanlangan && x.childId === tanlangan.id) || kids[0];
     const h = boshHolatHisobla(k);
+    { const sb = document.getElementById('boshSoraBtn'); if (sb && sb.onclick && !sb.disabled && /ulash/i.test(sb.textContent)) { sb.textContent = "📍 Hozir qayerda? — so'rash"; sb.onclick = () => boshJoyniSora(); } }
     el('boshSarlavha').textContent = h.sarlavha;
     el('boshIsm').textContent = k.childName || 'Farzand';
-    el('boshVaqt').textContent = h.vaqt;
+    // Nuqta noaniq bo'lsa (bino ichi, faqat minora) — rostini yozamiz.
+    const aniq = k.lastPing ? Number(k.lastPing.accuracy_m) || 0 : 0;
+    el('boshVaqt').textContent = h.vaqt + (aniq > 300 ? ' · taxminiy, ±' + (aniq >= 1000 ? (Math.round(aniq / 100) / 10) + ' km' : Math.round(aniq) + ' m') : '');
     const chip = el('boshHolat');
     chip.textContent = h.chip;
     chip.className = 'shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full ' + (
@@ -5956,10 +5964,16 @@ function boshXaritaniChiz(p) {
         });
         qalqonXaritaQatlami(boshXaritaObj);
     }
-    boshXaritaObj.setView([p.lat, p.lng], 15);
+    // Doira — HAQIQIY aniqlik (2026-12-09). Ilgari 300 m bilan cheklanardi:
+    // minoradan kelgan ±1500 m nuqta xaritada ±300 m bo'lib, aslidagidan
+    // aniqroq ko'rinardi. Endi doira qancha katta bo'lsa, xarita shuncha
+    // uzoqlashadi — ota-ona noaniqlikni ko'zi bilan ko'radi.
+    const aniqlikM = Math.max(20, Number(p.accuracy_m) || 60);
+    const zum = aniqlikM > 1200 ? 13 : aniqlikM > 500 ? 14 : 15;
+    boshXaritaObj.setView([p.lat, p.lng], zum);
     if (boshBelgi) boshXaritaObj.removeLayer(boshBelgi);
     boshBelgi = L.layerGroup([
-        L.circle([p.lat, p.lng], { radius: Math.min(300, Math.max(40, Number(p.accuracy_m) || 60)), color: '#22b8e6', weight: 1.5, dashArray: '4 4', fillColor: '#22b8e6', fillOpacity: 0.18 }),
+        L.circle([p.lat, p.lng], { radius: aniqlikM, color: aniqlikM > 300 ? '#e8930c' : '#22b8e6', weight: 1.5, dashArray: '4 4', fillColor: aniqlikM > 300 ? '#e8930c' : '#22b8e6', fillOpacity: aniqlikM > 300 ? 0.1 : 0.18 }),
         L.circleMarker([p.lat, p.lng], { radius: 7, color: '#fff', weight: 3, fillColor: '#1d6fe0', fillOpacity: 1 })
     ]).addTo(boshXaritaObj);
     setTimeout(() => boshXaritaObj && boshXaritaObj.invalidateSize(), 200);
@@ -6281,6 +6295,7 @@ function closeSubpage() {
 // serverdan oladi, shuning uchun kim bosgani ham to'g'ri aniqlanadi.
 
 function copyPairingLink() {
+    if (typeof qalqonUlashOch === 'function') { qalqonUlashOch(); return; }
     openSubpage('modal-add-child');
     const isRu = (currentLang === 'ru');
     const msg = isRu
@@ -7332,6 +7347,18 @@ async function openWeeklyReport() {
                     return '<div class="haftalik-ustun' + cls + '" title="' + k.daqiqa + ' daqiqa">' +
                         '<i style="height:' + bal + 'px"></i><b>' + kunNomi + '</b></div>';
                 }).join('') + '</div></div>';
+        }
+        // Ilovalar bo'yicha (2026-12-09): qaysi ilova va o'tgan haftaga nisbatan.
+        const top = Array.isArray(st.topIlovalar) ? st.topIlovalar : [];
+        if (top.length) {
+            html += '<div class="haftalik-ekran mb-3"><div class="haftalik-ekran-sarlavha">Eng ko\'p ishlatilgan ilovalar<span>o\'tgan haftaga nisbatan</span></div>' +
+                top.map(t => {
+                    const f = typeof t.ozgarishFoiz === 'number' ? t.ozgarishFoiz : null;
+                    const belgi = f === null ? '<span class="haftalik-farq">yangi</span>'
+                        : '<span class="haftalik-farq ' + (f >= 25 ? 'kop' : f <= -25 ? 'kam' : '') + '">' + (f > 0 ? '+' : '') + f + '%</span>';
+                    return '<div class="haftalik-ilova"><span>' + escapeHtml(t.nom) + '</span><b>' +
+                        (t.daqiqa >= 60 ? (Math.round(t.daqiqa / 6) / 10) + ' soat' : t.daqiqa + ' daq') + '</b>' + belgi + '</div>';
+                }).join('') + '</div>';
         }
         if (typeof st.maktabKunlari === 'number' && st.hududHodisalari > 0) {
             html += '<div class="haftalik-qator mb-3"><span>Maktabga kelgan kunlar</span><b>' + st.maktabKunlari + ' kun</b></div>';

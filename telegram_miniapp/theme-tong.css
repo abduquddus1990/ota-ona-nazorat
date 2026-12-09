@@ -279,3 +279,71 @@ body[data-theme="tong"] .from-violet-400 .text-white {color:#ffffff}
 .haftalik-kirish b{display:block;font:900 14.5px 'Nunito',sans-serif}
 .haftalik-kirish small{display:block;font:600 12px 'Nunito',sans-serif;color:#5a6f88;margin-top:2px}
 .haftalik-kirish .oq{margin-left:auto;color:#5a6f88;font-weight:900}
+.haftalik-ilova{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #edf2f8;font:700 12.5px 'Nunito',sans-serif;color:#0f2a4a}
+.haftalik-ilova:last-child{border:0}
+.haftalik-ilova span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.haftalik-ilova b{font-weight:900}
+.haftalik-farq{min-width:46px;text-align:center;font:800 11px 'Nunito',sans-serif;border-radius:999px;padding:3px 7px;background:#eef3f8;color:#5a6f88}
+.haftalik-farq.kop{background:#fff1de;color:#b86a00}
+.haftalik-farq.kam{background:#e4f7ef;color:#16a37a}
+
+/* ==========================================================================
+   Yangi imkoniyatlar (2026-12-09, imkoniyatlar.js)
+   ========================================================================== */
+/* Ovozli savol: yozayotganda tugma qizil va "nafas oladi" */
+.mikrofon-tugma.yozmoqda{background:#e0483d!important;border-color:#e0483d!important;color:#fff!important;animation:mikNafas 1.1s ease-in-out infinite}
+@keyframes mikNafas{0%,100%{box-shadow:0 0 0 0 rgba(224,72,61,.45)}50%{box-shadow:0 0 0 8px rgba(224,72,61,0)}}
+@media (prefers-reduced-motion:reduce){.mikrofon-tugma.yozmoqda{animation:none}}
+
+/* Telefon ekraniga qo'shish taklifi */
+.asosiy-ekran-taklif{display:flex;align-items:center;gap:10px;background:#fff;border:1.5px solid #cdeaf7;border-radius:18px;padding:11px 12px;color:#0f2a4a}
+.asosiy-ekran-taklif>.material-symbols-outlined{width:36px;height:36px;border-radius:11px;background:#e3f0ff;color:#1d6fe0;display:grid;place-items:center;font-size:20px;flex:none}
+.asosiy-ekran-taklif div{flex:1;min-width:0}
+.asosiy-ekran-taklif b{display:block;font:900 13.5px 'Nunito',sans-serif}
+.asosiy-ekran-taklif small{display:block;font:600 11.5px 'Nunito',sans-serif;color:#5a6f88}
+.asosiy-ekran-taklif .qosh{background:#1d6fe0;color:#fff;border:0;border-radius:11px;padding:8px 12px;font:900 12.5px 'Nunito',sans-serif}
+.asosiy-ekran-taklif .yop{background:none;border:0;color:#8a9bb0;font-size:20px;line-height:1;padding:2px 4px}
+
+/* Pro oynasi */
+.sozlama-pro{border-color:#cfe0f7!important}
+.sozlama-pro-belgi{background:linear-gradient(135deg,#1d6fe0,#22b8e6);color:#fff}
+.pro-holat{background:#fff;border:1.5px solid #dbe7f3;border-radius:18px;padding:14px 16px;font:700 13.5px/1.45 'Nunito',sans-serif;color:#0f2a4a}
+.pro-holat.ochiq{border-color:#9ddcc2;background:#f1fbf6}
+.pro-holat span{color:#5a6f88;font-weight:600}
+.pro-jadval{background:#fff;border:1.5px solid #dbe7f3;border-radius:18px;padding:6px 14px}
+.pro-qator{display:grid;grid-template-columns:1fr 68px 84px;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid #edf2f8;font:700 12.5px/1.3 'Nunito',sans-serif;color:#0f2a4a}
+.pro-qator:last-child{border:0}
+.pro-qator i{font-style:normal;color:#8a9bb0;text-align:center}
+.pro-qator b{color:#1d6fe0;text-align:center;font-weight:900}
+.pro-qator.pro-bosh b{color:#5a6f88;font-size:11.5px}
+.pro-qator.pro-bosh b:last-child{color:#1d6fe0}
+.pro-izoh{font:600 11.5px/1.45 'Nunito',sans-serif;color:#5a6f88;padding:0 4px}
+
+/* 2 daqiqada ulash */
+.ulash-nuqtalar{display:flex;gap:6px;justify-content:center}
+.ulash-nuqta{width:28px;height:5px;border-radius:99px;background:#dbe7f3}
+.ulash-nuqta.faol{background:#1d6fe0}
+.ulash-karta{background:#fff;border:1.5px solid #dbe7f3;border-radius:22px;padding:16px;display:flex;flex-direction:column;gap:9px;color:#0f2a4a}
+.ulash-sarlavha{font:900 18px/1.25 'Nunito',sans-serif}
+.ulash-yorliq{font:800 12px 'Nunito',sans-serif;color:#5a6f88;margin-top:4px}
+.ulash-kirit{width:100%;background:#f4f8fd;border:1.5px solid #dbe7f3;border-radius:14px;padding:12px 13px;font:700 15px 'Nunito',sans-serif;color:#0f2a4a}
+.ulash-kirit:focus{outline:none;border-color:#1d6fe0;background:#fff}
+.ulash-usul{display:flex;align-items:center;gap:11px;width:100%;text-align:left;background:#f4f8fd;border:1.5px solid #dbe7f3;border-radius:16px;padding:12px 13px;color:#0f2a4a}
+.ulash-usul .material-symbols-outlined{font-size:24px;color:#1d6fe0}
+.ulash-usul b{display:block;font:900 14px 'Nunito',sans-serif}
+.ulash-usul small{display:block;font:600 11.5px 'Nunito',sans-serif;color:#5a6f88;margin-top:1px}
+.ulash-usul.asosiy{background:#1d6fe0;border-color:#1d6fe0;color:#fff}
+.ulash-usul.asosiy .material-symbols-outlined,.ulash-usul.asosiy small{color:#dbe9ff}
+.ulash-usul.markaz{justify-content:center}
+.ulash-usul:disabled{opacity:.6}
+.ulash-usul:focus-visible,.ulash-boshqa:focus-visible{outline:3px solid #22b8e6;outline-offset:2px}
+.ulash-xato{font:700 12.5px 'Nunito',sans-serif;color:#e0483d;min-height:1em}
+.ulash-boshqa{background:none;border:0;font:800 12px 'Nunito',sans-serif;color:#5a6f88;text-decoration:underline;align-self:center;padding:4px}
+.ulash-qr{width:210px;height:210px;align-self:center;background:#fff;border-radius:14px;padding:6px;border:1.5px solid #dbe7f3}
+.ulash-qr svg{width:100%;height:100%;display:block}
+.ulash-kod-qator{text-align:center;font:700 13px 'Nunito',sans-serif;color:#5a6f88}
+.ulash-kod-qator b{font:900 18px 'Nunito',sans-serif;color:#0f2a4a;letter-spacing:2px}
+.ulash-izoh{font:600 12.5px/1.45 'Nunito',sans-serif;color:#5a6f88}
+.ulash-izoh.markaz,.ulash-sarlavha.markaz{text-align:center}
+.ulash-kutish{text-align:center;font:700 12.5px 'Nunito',sans-serif;color:#1d6fe0}
+.ulash-tayyor-belgi{font-size:44px;text-align:center}

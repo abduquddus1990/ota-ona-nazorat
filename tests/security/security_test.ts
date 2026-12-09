@@ -15,6 +15,8 @@ Deno.env.set("SUPABASE_URL", SUPA);
 Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "service");
 Deno.env.set("TELEGRAM_WEBHOOK_SECRET", "whsec");
 Deno.env.set("ADMIN_CHAT_IDS", "9999");
+// Bepul tarif cheklovlari sinalishi uchun "hamma Pro" davri o'chiq (36-sinovda yoqiladi).
+Deno.env.set("BEPUL_DAVR_TUGASHI", "2000-01-01");
 const realFetch = installFetch(SUPA);
 
 const gen = (id: number) => String(Math.abs((id * 31 + 7919) % 900000) + 100000);
@@ -437,6 +439,66 @@ check(r.ok && ek.length === 7 && r.stats.ekranJami === 100 && r.stats.maktabKunl
 check(!ek.some((k: any) => k.daqiqa > 90), "35b. boshqa oilaning ekran vaqti aralashmadi", ek);
 r = await api({ type: "weekly_report", childId: "tg_3001", initData: await initData(2001) });
 check(!r.ok || !(r.stats?.ekranJami > 0), "35c. begona ota-ona boshqa oila farzandining hisobotini ololmaydi", r);
+
+
+// 36. Rangli tugmalar: ilovani ochuvchi tugma — ko'k (primary).
+t0 = TG.length;
+await hook({ message: { message_id: 1, date: 0, chat: { id: 1001, type: "private" }, from: { id: 1001, username: "otajon" }, text: "/start" } });
+const startBtn = tgSince(t0).map(btn).join(" ");
+check(/"style":"primary"/.test(startBtn), "36. /start tugmalarida rang (style) bor", startBtn.slice(0, 300));
+
+// 37. Bepul davr: sekretdagi sana kelajakda bo'lsa — hamma Pro va panel sanani biladi.
+Deno.env.set("BEPUL_DAVR_TUGASHI", "2099-01-01");
+r = await api({ type: "plan_status", initData: await initData(1001) });
+check(r.ok && r.plan === "pro" && !!r.bepulDavrTugashi, "37. bepul davr: plan=pro va sana qaytadi", r);
+Deno.env.set("BEPUL_DAVR_TUGASHI", "2000-01-01");
+r = await api({ type: "plan_status", initData: await initData(1001) });
+check(r.ok && r.plan === "free" && !r.bepulDavrTugashi, "37b. davr tugagach — bepul tarif", r);
+
+// 38-40. AI do'st: soxta Gemini (oqim bilan) va bot orqali savol.
+Deno.env.set("GEMINI_API_KEY", "test-kalit");
+const oldFetch = globalThis.fetch;
+let geminiOqim = 0, geminiOddiy = 0;
+globalThis.fetch = (async (input: any, init: any = {}) => {
+  const href = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  if (href.includes("generativelanguage.googleapis.com")) {
+    if (href.includes("streamGenerateContent")) {
+      geminiOqim++;
+      const bolaklar = ["Salom, Madina! ", "6 ni nechaga ko'paytirsak ", "48 bo'ladi?"];
+      const sse = bolaklar.map((t) => "data: " + JSON.stringify({ candidates: [{ content: { parts: [{ text: t }] } }] }) + "\n\n").join("") +
+        "data: " + JSON.stringify({ candidates: [{ content: { parts: [] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 5 } }) + "\n\n";
+      return new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } });
+    }
+    geminiOddiy++;
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "Oddiy javob" }] }, finishReason: "STOP" }] }), { status: 200 });
+  }
+  return oldFetch(input, init);
+}) as typeof fetch;
+
+r = await api({ type: "ai_tutor_chat", message: "", audio: "data:audio/webm;base64,AAAA", initData: await initData(3001) });
+check(r.status === 400, "38. qo'llab-quvvatlanmaydigan ovoz formati rad etiladi", r);
+r = await api({ type: "ai_tutor_chat", message: "", audio: "data:audio/wav;base64,UklGRg==", initData: await initData(3001) });
+check(r.ok && r.answer === "Oddiy javob" && geminiOqim === 0, "38b. WAV ovozli savol qabul qilinadi (Mini App — oqimsiz)", r);
+
+t0 = TG.length;
+await hook({ message: { message_id: 2, date: 0, chat: { id: 3001, type: "private" }, from: { id: 3001, first_name: "Madina" }, text: "48 ni 6 ga bo'lsam necha?" } });
+const qoralamalar = TG.slice(t0).filter((m) => m.method === "sendMessageDraft");
+const yakuniy = tgSince(t0).find((m) => /48 bo'ladi\?/.test(m.text || ""));
+check(geminiOqim === 1 && qoralamalar.length >= 1 && qoralamalar.every((d) => d.chat_id === 3001) && !!yakuniy,
+  "39. botda farzand savoli: javob oqim bilan (sendMessageDraft) + yakuniy xabar", { geminiOqim, q: qoralamalar.length, xabarlar: tgSince(t0).map((m) => m.text?.slice(0, 60)) });
+
+// Mini App orqali "_qoralama" berilsa ham — qoralama faqat so'ragan odamning O'Z chatiga.
+t0 = TG.length;
+r = await api({ type: "ai_tutor_chat", message: "test", _qoralama: true, initData: await initData(3001) });
+const begonaga = TG.slice(t0).filter((m) => m.method === "sendMessageDraft" && m.chat_id !== 3001);
+check(r.ok && begonaga.length === 0, "39b. qoralama boshqa chatga yuborilmaydi", TG.slice(t0));
+
+t0 = TG.length;
+await hook({ message: { message_id: 3, date: 0, chat: { id: 1001, type: "private" }, from: { id: 1001, username: "otajon" }, photo: [{ file_id: "f1", width: 10, height: 10 }] } });
+const otaJavob = tgSince(t0).map((m) => m.text || "").join(" ");
+check(/qayta ishlamaydi/.test(otaJavob) && !/tahlil qilindi/.test(otaJavob), "40. ota-ona rasmiga rost javob (soxta 'tahlil qilindi' yo'q)", otaJavob);
+globalThis.fetch = oldFetch;
+Deno.env.delete("GEMINI_API_KEY");
 
 const fail = results.filter(([ok]) => !ok).length;
 console.log(`\n${results.length - fail}/${results.length} o'tdi`);

@@ -345,6 +345,175 @@ async function initDataEskirganmi(initData: unknown): Promise<boolean> {
   return !!authDate && Math.floor(Date.now() / 1000) - authDate > INIT_DATA_MAX_AGE_SEC;
 }
 
+// ============================================================================
+// AI JAVOBI "YOZILAYOTGANDEK" (sendMessageDraft, Bot API 9.3/9.5).
+// Qoralama vaqtinchalik ko'rinish (~30 s): yakuniy javob baribir oddiy
+// sendMessage bilan yuboriladi. Qoralama yuborilmasa ham (eski ilova,
+// tarmoq) — hech narsa buzilmaydi, faqat animatsiya bo'lmaydi.
+// ============================================================================
+async function qoralamaYubor(chatId: number | string, draftId: number, matn: string): Promise<void> {
+  try {
+    await fetch(`${TELEGRAM_API}/sendMessageDraft`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, draft_id: draftId, text: matn }),
+    });
+  } catch { /* animatsiya ixtiyoriy */ }
+}
+
+/**
+ * Gemini streamGenerateContent?alt=sse javobini o'qiydi. Har yangi bo'lakda
+ * shu paytgacha yig'ilgan to'liq matn bilan onMatn chaqiriladi. Natija —
+ * oddiy generateContent javobi ko'rinishida (bitta candidates[0]), shuning
+ * uchun quyidagi kod (filtr, bo'sh javob, sarf hisobi) o'zgarmaydi.
+ */
+async function geminiOqimniOqi(res: Response, onMatn: (matn: string) => Promise<void>): Promise<any> {
+  const reader = res.body!.getReader();
+  const dec = new TextDecoder();
+  let bufer = "";
+  let matn = "";
+  let finishReason: string | undefined;
+  let usageMetadata: any;
+  let promptFeedback: any;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    bufer += dec.decode(value, { stream: true });
+    let i;
+    while ((i = bufer.indexOf("\n")) >= 0) {
+      const qator = bufer.slice(0, i).trim();
+      bufer = bufer.slice(i + 1);
+      if (!qator.startsWith("data:")) continue;
+      let j: any;
+      try { j = JSON.parse(qator.slice(5).trim()); } catch { continue; }
+      if (j.usageMetadata) usageMetadata = j.usageMetadata;
+      if (j.promptFeedback) promptFeedback = j.promptFeedback;
+      const c = j.candidates?.[0];
+      if (c?.finishReason) finishReason = c.finishReason;
+      const yangi = (c?.content?.parts || [])
+        .filter((p: any) => p && typeof p.text === "string" && p.thought !== true)
+        .map((p: any) => p.text)
+        .join("");
+      if (yangi) {
+        matn += yangi;
+        await onMatn(matn);
+      }
+    }
+  }
+  return {
+    candidates: [{ content: { parts: [{ text: matn }] }, finishReason }],
+    usageMetadata,
+    promptFeedback,
+  };
+}
+
+/**
+ * Bot ichidan Mini App so'rovlarini (masalan ai_tutor_chat) qayta ishlatish
+ * uchun SERVERNING O'ZI imzolagan initData. Imzo BOT_TOKEN bilan — xuddi
+ * Telegram'nikidek, shuning uchun barcha cheklovlar (kunlik limit, oila,
+ * filtr) aynan Mini App'dagidek ishlaydi. Faqat server ichida yasaladi.
+ */
+async function ichkiInitData(user: { id: number; first_name?: string; username?: string }): Promise<string> {
+  const p = new URLSearchParams();
+  p.set("auth_date", String(Math.floor(Date.now() / 1000)));
+  p.set("user", JSON.stringify({ id: user.id, first_name: user.first_name || "", username: user.username || "" }));
+  const pairs: string[] = [];
+  for (const [k, v] of p) pairs.push(`${k}=${v}`);
+  pairs.sort();
+  const secret = await hmacSha256(new TextEncoder().encode("WebAppData"), BOT_TOKEN);
+  p.set("hash", toHex(await hmacSha256(secret, pairs.join("\n"))));
+  return p.toString();
+}
+
+// ============================================================================
+// BOTDA AI DO'ST (2026-12-09). Farzand botga matn, rasm yoki ovozli xabar
+// yuboradi — Mini App'dagi AI do'stning O'ZI javob beradi (ai_tutor_chat):
+// kunlik limit, filtrlar, darslik matni, suhbat tarixi — hammasi bir xil.
+// Javob "yozilayotgandek" chiqadi (sendMessageDraft).
+// ============================================================================
+async function telegramFaylBase64(fileId: string, maxBayt: number): Promise<string | null> {
+  try {
+    const f = await (await fetch(`${TELEGRAM_API}/getFile?file_id=${encodeURIComponent(fileId)}`)).json();
+    const yol = f?.result?.file_path;
+    if (!yol || (f.result.file_size || 0) > maxBayt) return null;
+    const r = await fetch(`https://api.telegram.org/file/bot${BOT_TOKEN}/${yol}`);
+    if (!r.ok) return null;
+    const b = new Uint8Array(await r.arrayBuffer());
+    if (b.length > maxBayt) return null;
+    let bin = "";
+    for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
+    return btoa(bin);
+  } catch {
+    return null;
+  }
+}
+
+async function botAiDost(msg: any, lang: string): Promise<void> {
+  const chatId = msg.chat.id;
+  const ru = lang === "ru";
+  const payload: any = {
+    type: "ai_tutor_chat",
+    initData: await ichkiInitData(msg.from),
+    message: String(msg.text || msg.caption || "").trim().slice(0, 2000),
+    lang,
+    _qoralama: true,
+  };
+  if (db) {
+    const { data: k } = await db.from("child_pairings").select("child_name, grade")
+      .eq("child_id", "tg_" + msg.from.id).eq("is_active", true).limit(1);
+    if (k && k[0]) {
+      payload.childName = k[0].child_name || "";
+      if (k[0].grade) payload.grade = k[0].grade;
+    }
+  }
+  if (msg.photo) {
+    const eng = msg.photo[msg.photo.length - 1];
+    const b64 = await telegramFaylBase64(eng.file_id, 6_000_000);
+    if (!b64) {
+      await sendMessage(chatId, ru ? "⚠️ Фото слишком большое." : "⚠️ Rasm juda katta, kichikroq qilib yubor.");
+      return;
+    }
+    payload.image = "data:image/jpeg;base64," + b64;
+  }
+  const ovoz = msg.voice || msg.audio;
+  if (ovoz) {
+    if ((ovoz.duration || 0) > 60) {
+      await sendMessage(chatId, ru ? "⚠️ Голосовое до 1 минуты." : "⚠️ Ovozli savol 1 daqiqagacha bo'lsin.");
+      return;
+    }
+    const b64 = await telegramFaylBase64(ovoz.file_id, 2_500_000);
+    if (!b64) {
+      await sendMessage(chatId, ru ? "⚠️ Не удалось получить голосовое." : "⚠️ Ovozli xabarni olib bo'lmadi, qayta yubor.");
+      return;
+    }
+    const mime = String(ovoz.mime_type || "audio/ogg").replace("audio/opus", "audio/ogg");
+    payload.audio = `data:${mime};base64,${b64}`;
+  }
+
+  const ichki = new Request("https://ichki/ai", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  let j: any = null;
+  try {
+    j = await (await handleRequest(ichki)).json();
+  } catch (e) {
+    console.error("botAiDost:", String(e));
+  }
+  if (j && j.ok && j.answer) {
+    const qoldi = typeof j.remaining === "number" && j.remaining >= 0 && j.remaining <= 3
+      ? `\n\n<i>${ru ? "Сегодня осталось вопросов" : "Bugun yana"}: ${j.remaining}${ru ? "" : " ta savol"}</i>`
+      : "";
+    await sendMessage(chatId, "🐺 " + tgEsc(j.answer) + qoldi);
+  } else {
+    await sendMessage(
+      chatId,
+      "⚠️ " + tgEsc((j && j.error) || (ru ? "ИИ сейчас недоступен. Попробуй позже." : "AI hozir javob bera olmadi. Birozdan keyin urinib ko'r."))
+    );
+  }
+}
+
 /** Qurilma tokenini tekshirib, u bog'langan oila/farzandni qaytaradi. */
 async function verifyDeviceToken(
   token: unknown
@@ -1013,7 +1182,22 @@ const ALWAYS_PRO_USERNAMES = new Set(
 );
 
 /** Oilaning amaldagi tarifi. Muddati o'tgan Pro avtomatik bepulga tushadi. */
+// ============================================================================
+// BEPUL DAVR (2026-12-09, egasi qarori: "3-4 oy tekin qilib turamiz").
+// Shu sanagacha HAMMA oila Pro imkoniyatlaridan foydalanadi. Sana
+// Supabase sekretida (BEPUL_DAVR_TUGASHI, masalan 2027-04-01); sekret
+// bo'lmasa — quyidagi standart sana. Davrni to'xtatish: sekretga o'tgan
+// sanani yozing (masalan 2000-01-01). To'lov (Stars) keyin shu yerga ulanadi.
+// ============================================================================
+const BEPUL_DAVR_STANDART = "2027-04-01";
+function bepulDavrTugashi(): string | null {
+  const s = (Deno.env.get("BEPUL_DAVR_TUGASHI") || BEPUL_DAVR_STANDART).trim();
+  const t = Date.parse(s.length === 10 ? s + "T00:00:00+05:00" : s);
+  return Number.isFinite(t) && t > Date.now() ? new Date(t).toISOString() : null;
+}
+
 async function getPlan(familyCode: string): Promise<"free" | "pro"> {
+  if (bepulDavrTugashi()) return "pro";
   if (!db) return "free";
   const { data } = await db
     .from("parent_registrations")
@@ -2156,6 +2340,36 @@ function olchovVaqti(raw: unknown): string {
   return new Date(ms).toISOString();
 }
 
+// ============================================================================
+// RANGLI TUGMALAR (Bot API 9.4, "style": danger | success | primary).
+// Har bir tugmaga qo'lda rang yozish o'rniga — bir joyda, ma'nosiga qarab:
+// SOS va xavf — qizil, joylashuv/tasdiqlash — yashil, ilovani ochish — ko'k.
+// Eski Telegram ilovalari rangni e'tiborsiz qoldiradi, hech narsa buzilmaydi.
+// Tugmada rang allaqachon bo'lsa — tegilmaydi.
+// ============================================================================
+function tugmaRangi(t: any): string | null {
+  const matn = String(t?.text || "");
+  if (/🆘|\bSOS\b|🚨|❌|O'chirish|Удалить|Bekor|Rad etish/i.test(matn)) return "danger";
+  if (/📍|✅|Tasdiq|Подтвер|Ulash|Подключ|Yetdim|Yuborish/i.test(matn)) return "success";
+  if (t?.web_app) return "primary";
+  return null;
+}
+function rangla(markup: any): any {
+  if (!markup || !Array.isArray(markup.inline_keyboard)) return markup;
+  return {
+    ...markup,
+    inline_keyboard: markup.inline_keyboard.map((qator: any[]) =>
+      Array.isArray(qator)
+        ? qator.map((t: any) => {
+            if (!t || typeof t !== "object" || t.style) return t;
+            const r = tugmaRangi(t);
+            return r ? { ...t, style: r } : t;
+          })
+        : qator
+    ),
+  };
+}
+
 async function sendMessage(chatId: number | string, htmlText: string, replyMarkup?: any) {
   const payload: any = {
     chat_id: chatId,
@@ -2163,7 +2377,7 @@ async function sendMessage(chatId: number | string, htmlText: string, replyMarku
     parse_mode: "HTML",
   };
   if (replyMarkup) {
-    payload.reply_markup = replyMarkup;
+    payload.reply_markup = rangla(replyMarkup);
   }
 
   try {
@@ -2498,7 +2712,7 @@ async function buildWhereReport(
       text: ru
         ? "👶 <b>Ребёнок ещё не подключён.</b>\n\nСначала подключите ребёнка — после этого здесь будет видно, где он был в последний раз."
         : "👶 <b>Hali farzand ulanmagan.</b>\n\nAvval farzandingizni ulang — shundan keyin bu yerda uning so'nggi joyi va vaqti ko'rinadi.",
-      keyboard: { inline_keyboard: [[{ text: ru ? "👶 Подключить ребёнка" : "👶 Farzandni ulash", callback_data: `action_pair_${familyCode}` }]] },
+      keyboard: { inline_keyboard: [[{ text: ru ? "👶 Подключить ребёнка" : "👶 Farzandni ulash — 2 daqiqa", web_app: { url: `${miniAppUrl()}&lang=${ru ? "ru" : "uz"}&open=ulash` } }]] },
     };
   }
 
@@ -2800,7 +3014,7 @@ function getStartKeyboard(userId: string | number, lang: string = "uz", isChild:
         [{ text: "📱 Открыть панель (Mini App)", web_app: { url: `${miniAppUrl()}&lang=ru` } }],
         [{ text: "📍 Где мой ребёнок?", callback_data: "action_where" }],
         [{ text: "📊 Время по приложениям", callback_data: "action_reels" }],
-        [{ text: "👶 Подключить ребёнка", callback_data: `action_pair_${code}` }],
+        [{ text: "👶 Подключить ребёнка", web_app: { url: `${miniAppUrl()}&lang=ru&open=ulash` } }],
         [{ text: "📲 Код для входа В МОЙ телефон", callback_data: "action_app_code" }],
         [{ text: "🌐 Сайт", url: "https://qalqonai.uz/?utm_source=bot" }, { text: "ℹ️ Помощь", callback_data: "action_yordam" }],
         [{ text: "🌐 Til / Язык (UZ/RU)", callback_data: "action_lang" }],
@@ -2812,7 +3026,8 @@ function getStartKeyboard(userId: string | number, lang: string = "uz", isChild:
       [{ text: "📱 Ota-ona paneli (Mini App)", web_app: { url: `${miniAppUrl()}&lang=uz` } }],
       [{ text: "📍 Farzandim qayerda?", callback_data: "action_where" }],
       [{ text: "📊 Ilovalar bo'yicha vaqt", callback_data: "action_reels" }],
-      [{ text: "👶 Farzandni ulash", callback_data: `action_pair_${code}` }],
+      // 2 daqiqada ulash ustasi to'g'ridan-to'g'ri ochiladi (2026-12-09).
+      [{ text: "👶 Farzandni ulash — 2 daqiqa", web_app: { url: `${miniAppUrl()}&lang=uz&open=ulash` } }],
       [{ text: "📲 O'ZIM uchun ilova kodi", callback_data: "action_app_code" }],
       [{ text: "🌐 Sayt", url: "https://qalqonai.uz/?utm_source=bot" }, { text: "ℹ️ Yordam", callback_data: "action_yordam" }],
       [{ text: "🌐 Til / Язык (UZ/RU)", callback_data: "action_lang" }],
@@ -7694,7 +7909,24 @@ async function handleRequest(req: Request): Promise<Response> {
         imagePart = { inline_data: { mime_type: mime, data: b64 } };
       }
 
-      if (!question && !imagePart) {
+      // OVOZLI SAVOL (2026-12-09). Mini App WAV yuboradi (brauzer o'zi
+      // yozib, WAV'ga o'giradi — webm'ni Gemini rasman qabul qilmaydi), bot
+      // esa Telegram ovozli xabarini (OGG/Opus) beradi. 25 soniyalik WAV ~800 KB.
+      let audioPart: { inline_data: { mime_type: string; data: string } } | null = null;
+      const rawAudio = typeof payload.audio === "string" ? payload.audio : "";
+      if (rawAudio) {
+        const m = rawAudio.match(/^data:(audio\/(?:wav|x-wav|ogg|mpeg|mp3|mp4|aac|flac));base64,(.+)$/);
+        if (!m) {
+          return jsonRes({ ok: false, error: "Ovoz formati qo'llab-quvvatlanmaydi." }, 400);
+        }
+        if (m[2].length > 4_000_000) {
+          return jsonRes({ ok: false, error: "Ovozli xabar juda uzun (1 daqiqagacha)." }, 400);
+        }
+        audioPart = { inline_data: { mime_type: m[1] === "audio/x-wav" ? "audio/wav" : m[1], data: m[2] } };
+      }
+      const savolYozuvi = question || (audioPart ? "[ovozli savol]" : "[rasm yuborildi]");
+
+      if (!question && !imagePart && !audioPart) {
         return new Response(JSON.stringify({ ok: false, error: "Savol bo'sh." }), {
           status: 400, headers: { "Content-Type": "application/json" },
         });
@@ -7843,6 +8075,10 @@ async function handleRequest(req: Request): Promise<Response> {
         `- Agar bola xavf ostida ekanini bildirsa, darhol ota-onasiga yoki ishonchli kattaga aytishni maslahat ber.`;
 
       let systemPrompt = (payload.audience === "parent" ? parentPrompt : childPrompt) + AI_MAVZU_CHEGARALARI;
+      if (audioPart) {
+        systemPrompt += `\n\nSavol OVOZ bilan berildi. Javobni "🎙 Savoling: ..." deb savolni bir qatorda yozishdan boshla, ` +
+          `keyin odatdagidek javob ber. Ovoz tushunarsiz bo'lsa — qayta aytishini yoki yozib yuborishini so'ra.`;
+      }
 
       // "39-mashq" so'ralsa — darslikdagi HAQIQIY matnni beramiz. Bazada
       // bo'lmasa, modelga buni aytamiz: to'qib chiqarishdan ko'ra "bilmayman"
@@ -7863,8 +8099,14 @@ async function handleRequest(req: Request): Promise<Response> {
 
       const model = Deno.env.get("GEMINI_MODEL") || "gemini-3.6-flash";
       try {
-        const callGemini = () => fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        // Bot orqali savol berilganda javob "yozilayotgandek" chiqadi
+        // (sendMessageDraft): Gemini'dan oqim bilan o'qib, har ~0,7 s da
+        // qoralamani yangilaymiz. Faqat ichki bot chaqiruvida (payload._qoralama)
+        // va faqat so'ragan odamning o'z chatiga — boshqa chatga yozib bo'lmaydi.
+        const qoralamaChat = payload._qoralama === true && who ? who : 0;
+        const callGemini = (oqim = false) => fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:` +
+            (oqim ? `streamGenerateContent?alt=sse&key=${apiKey}` : `generateContent?key=${apiKey}`),
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -7874,7 +8116,9 @@ async function handleRequest(req: Request): Promise<Response> {
                 ...history,
                 {
                   role: "user",
-                  parts: imagePart
+                  parts: audioPart
+                    ? [{ text: question || "Bolaning ovozli savoli." }, audioPart]
+                    : imagePart
                     ? [{ text: question || "Bu mashqni tushuntirib yubor." }, imagePart]
                     : [{ text: question }],
                 },
@@ -7891,12 +8135,33 @@ async function handleRequest(req: Request): Promise<Response> {
         );
         // Gemini "band" (503) yoki "juda ko'p so'rov" (429) desa — bir marta
         // qayta urinamiz. Bu vaqtinchalik va bola uchun xato ko'rinmasligi kerak.
-        let gRes = await callGemini();
-        if ([429, 500, 503].includes(gRes.status)) {
-          await new Promise((r) => setTimeout(r, 1500));
-          gRes = await callGemini();
+        let gJson: any = null;
+        if (qoralamaChat) {
+          try {
+            const oRes = await callGemini(true);
+            if (oRes.ok && oRes.body) {
+              const draftId = 1 + Math.floor(Math.random() * 2_000_000_000);
+              await qoralamaYubor(qoralamaChat, draftId, "");
+              let oxirgi = 0;
+              gJson = await geminiOqimniOqi(oRes, async (matn) => {
+                if (Date.now() - oxirgi < 700) return;
+                oxirgi = Date.now();
+                await qoralamaYubor(qoralamaChat, draftId, latexTozala(matn).slice(0, 4000));
+              });
+            }
+          } catch (e) {
+            console.error("AI oqim xatosi, oddiy so'rovga o'tamiz:", String(e));
+            gJson = null;
+          }
         }
-        const gJson = await gRes.json();
+        if (!gJson) {
+          let gRes = await callGemini();
+          if ([429, 500, 503].includes(gRes.status)) {
+            await new Promise((r) => setTimeout(r, 1500));
+            gRes = await callGemini();
+          }
+          gJson = await gRes.json();
+        }
         // Haqiqiy sarf: kirish, javob va "o'ylash" tokenlari. Xarajat
         // hisobi shu qatorlardan olinadi (Supabase loglari, "AI_USAGE").
         const u = gJson?.usageMetadata;
@@ -7929,7 +8194,7 @@ async function handleRequest(req: Request): Promise<Response> {
             : "Kechir, bu mavzuda yordam bera olmayman. Keling, darslarga qaytaylik — qaysi mavzuda savoling bor?";
           if (db && who) {
             await db.from("ai_chat_messages").insert([
-              { telegram_id: who, role: "user", message: question || "[rasm yuborildi]" },
+              { telegram_id: who, role: "user", message: savolYozuvi },
               { telegram_id: who, role: "assistant", message: rad },
             ]);
           }
@@ -7987,7 +8252,7 @@ async function handleRequest(req: Request): Promise<Response> {
           // har bir insert jimgina rad etilardi. Baza sxemasini sotuvchining
           // atamasiga moslashtirmaymiz — o'qiyotgan joyda o'giramiz.
           const { error: insErr } = await db.from("ai_chat_messages").insert([
-            { telegram_id: who, role: "user", message: question || "[rasm yuborildi]" },
+            { telegram_id: who, role: "user", message: savolYozuvi },
             { telegram_id: who, role: "assistant", message: answer },
           ]);
           if (insErr) {
@@ -8893,6 +9158,8 @@ async function handleRequest(req: Request): Promise<Response> {
           windowHours: FREE_WINDOW_HOURS,
           freeSlotChildId: slot,
           remaining: plan === "pro" ? -1 : Math.max(0, FREE_LOCATION_REQUESTS - used),
+          // Hamma uchun bepul Pro davri: panel "1-aprelgacha bepul" deydi.
+          bepulDavrTugashi: bepulDavrTugashi(),
         }),
         { status: 200, headers: { "Content-Type": "application/json" } }
       );
@@ -9274,18 +9541,51 @@ async function handleRequest(req: Request): Promise<Response> {
         new Date(new Date(iso).getTime() + 5 * 3600000).toISOString().slice(0, 10);
       const kunlar: string[] = [];
       for (let i = 6; i >= 0; i--) kunlar.push(toshkentKuni(Date.now() - i * 86400000));
-      const { data: tel } = await db
+      // 14 kun olinadi: ilovalar bo'yicha "o'tgan haftaga nisbatan" solishtirish uchun.
+      const ikkiHaftaOldin = new Date(Date.now() - 14 * 86400000).toISOString();
+      const { data: tel14 } = await db
         .from("device_telemetry")
-        .select("screen_time_seconds, created_at")
+        .select("screen_time_seconds, created_at, app_package_name")
         .eq("family_code", familyCode)
         .eq("child_id", childId)
-        .gte("created_at", haftaOldin)
-        .limit(2000);
+        .gte("created_at", ikkiHaftaOldin)
+        .limit(5000);
+      const tel = (tel14 || []).filter((r: any) => r.created_at >= haftaOldin);
       const ekranSek: Record<string, number> = {};
-      for (const r of tel || []) {
+      for (const r of tel) {
         const k = toshkentKuni(r.created_at);
         ekranSek[k] = (ekranSek[k] || 0) + (Number(r.screen_time_seconds) || 0);
       }
+
+      // --- 5b. Ilovalar bo'yicha xulosa (2026-12-09) ---
+      // O'zbekistonda bolalar vaqtining katta qismi YouTube, Telegram, Roblox,
+      // Instagram, Brawl Stars'ga ketadi — ota-ona umumiy "3 soat" emas,
+      // AYNAN qaysi ilova va o'tgan haftaga nisbatan qancha o'zgarganini
+      // ko'rishi kerak.
+      const buHaftaIlova: Record<string, number> = {};
+      const otganHaftaIlova: Record<string, number> = {};
+      for (const r of tel14 || []) {
+        const pkg = String(r.app_package_name || "");
+        if (!pkg || pkg === "unknown" || /^com\.shield\.parentalguard/.test(pkg)) continue;
+        const sek = Number(r.screen_time_seconds) || 0;
+        if (r.created_at >= haftaOldin) buHaftaIlova[pkg] = (buHaftaIlova[pkg] || 0) + sek;
+        else otganHaftaIlova[pkg] = (otganHaftaIlova[pkg] || 0) + sek;
+      }
+      const topIlovalar = Object.entries(buHaftaIlova)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(([pkg, sek]) => {
+          const daqiqa = Math.round(sek / 60);
+          const oldin = Math.round((otganHaftaIlova[pkg] || 0) / 60);
+          return {
+            nom: friendlyAppName(pkg),
+            daqiqa,
+            oldin,
+            // Foiz faqat o'tgan haftada sezilarli vaqt bo'lsa: 2 daqiqadan
+            // 20 ga o'tish "+900%" deb qo'rqitmasin.
+            ozgarishFoiz: oldin >= 30 ? Math.round(((daqiqa - oldin) / oldin) * 100) : null,
+          };
+        });
       const ekranKunlik = kunlar.map((kun) => ({ kun, daqiqa: Math.round((ekranSek[kun] || 0) / 60) }));
       const ekranJami = ekranKunlik.reduce((a, b) => a + b.daqiqa, 0);
 
@@ -9328,6 +9628,7 @@ async function handleRequest(req: Request): Promise<Response> {
         ekranKunlik,
         ekranJami,
         maktabKunlari,
+        topIlovalar,
       };
 
       const apiKey = Deno.env.get("GEMINI_API_KEY") || "";
@@ -9348,6 +9649,10 @@ async function handleRequest(req: Request): Promise<Response> {
           `- Telefon ekran vaqti kunma-kun, daqiqa: ` +
           ekranKunlik.map((e) => `${e.kun}: ${e.daqiqa}`).join(", ") +
           ` (0 — ma'lumot kelmagan bo'lishi ham mumkin, buni "kam ishlatdi" deb talqin qilma)\n` +
+          `- Eng ko'p ishlatilgan ilovalar (bu hafta / o'tgan hafta, daqiqa): ` +
+          (topIlovalar.length
+            ? topIlovalar.map((t) => `${t.nom}: ${t.daqiqa} / ${t.oldin}`).join("; ")
+            : "ma'lumot yo'q") + `\n` +
           `- AI do'stga bergan savollari (${suhbat.length} ta):\n` +
           suhbat.slice(0, 40).map((q) => `  · ${q}`).join("\n") + `\n\n` +
           `QOIDALAR — buzilmasin:\n` +
@@ -12019,20 +12324,23 @@ async function handleRequest(req: Request): Promise<Response> {
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }
 
-      if (msg.photo) {
-        const photoReply = lang === "ru"
-          ? "✅ <b>Скриншот принят!</b>\n\nВремя использования приложений и задания проанализированы. Данные синхронизированы с панелью управления."
-          : "✅ <b>Skrinshot qabul qilindi!</b>\n\n📱 Ilovalardan foydalanish vaqti va darslik topshiriqlari tahlil qilindi. Ma'lumotlar boshqaruv paneliga sinxronlashtirildi.";
-        await sendMessage(chatId, photoReply);
-        return new Response(JSON.stringify({ ok: true }), { status: 200 });
-      }
-
-      // Ovozli xabar
-      if (msg.voice) {
-        const voiceReply = lang === "ru"
-          ? "🎙️ <b>Голосовое сообщение принято.</b>\n\nРекомендации по школьным предметам и цифровым привычкам синхронизированы."
-          : "🎙️ <b>Ovozli xabar qabul qilindi.</b>\n\nFarzandingizning darsliklarni o'zlashtirishi va raqamli odatlarini yaxshilash bo'yicha tavsiyalar sinxronlashtirildi.";
-        await sendMessage(chatId, voiceReply);
+      // RASM VA OVOZ (2026-12-09). Ilgari bu yerda "Skrinshot qabul qilindi,
+      // tahlil qilindi, panelga sinxronlashtirildi" degan javob bor edi —
+      // aslida hech narsa tahlil qilinmasdi. Endi: farzand yuborsa — AI do'st
+      // javob beradi (rasmdagi mashq yoki ovozli savol); ota-ona yuborsa —
+      // rostini aytamiz va panelga yo'naltiramiz.
+      if (msg.photo || msg.voice || msg.audio) {
+        if (await isPairedChild(chatId)) {
+          await botAiDost(msg, lang);
+        } else {
+          await sendMessage(
+            chatId,
+            lang === "ru"
+              ? "ℹ️ Бот не обрабатывает фото и голосовые от родителей. Всё о ребёнке — в панели."
+              : "ℹ️ Bot ota-onadan kelgan rasm va ovozli xabarlarni qayta ishlamaydi. Farzand haqidagi hamma narsa — panelda.",
+            { inline_keyboard: [[{ text: lang === "ru" ? "📱 Открыть панель" : "📱 Panelni ochish", web_app: { url: `${miniAppUrl()}&lang=${lang}` } }]] }
+          );
+        }
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }
 
@@ -12041,6 +12349,12 @@ async function handleRequest(req: Request): Promise<Response> {
       // masalan "qayerda" deb yozgan bola o'zini ota-ona deb chalg'itardi.
       if (await isPairedChild(chatId)) {
         const aboutLocation = /(qayer|joylash|lokats|manzil|где)/i.test(text);
+        // Oddiy savol — AI do'st javob beradi ("yozilayotgandek"). Buyruqlar
+        // (/...) va joylashuv haqidagi gaplar avvalgidek.
+        if (!aboutLocation && text.length >= 2 && !text.startsWith("/")) {
+          await botAiDost(msg, lang);
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
         await sendMessage(
           chatId,
           aboutLocation
