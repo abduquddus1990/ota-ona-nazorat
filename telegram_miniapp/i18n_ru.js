@@ -15,6 +15,18 @@
  * qo'shing, aks holda u rus tilida o'zbekcha ko'rinadi.
  * ========================================================================= */
 const RU_DICT = {
+ "🚶 Yo'ldaman": "🚶 Я в пути",
+ "Yo'ldaman": "Я в пути",
+ "Boshlash": "Начать",
+ "Uyga yoki maktabga ketyapsanmi? Bos — onang yo'lingni ko'rib turadi, yetganingda o'zi o'chadi.": "Идёшь домой или в школу? Нажми — мама увидит твой путь, а когда дойдёшь, всё выключится само.",
+ "Qayerga ketyapsan?": "Куда идёшь?",
+ "Onang yo'lingni ko'rib turibdi": "Мама видит твой путь",
+ "🏁 Yetdim": "🏁 Я дошёл",
+ "To'xtatish": "Остановить",
+ "Yetib borganingda kuzatuv o'zi o'chadi. 10 daqiqa bir joyda tursang yoki joylashuv kelmay qolsa, onangga xabar boradi.": "Когда дойдёшь, отслеживание выключится само. Если 10 минут стоишь на месте или пропадёт геолокация — маме придёт уведомление.",
+ "👵 Buvi-buvani qo'shish (faqat ko'radi)": "👵 Добавить бабушку/дедушку (только просмотр)",
+ "👀 Ko'rish rejimi — sozlamalar ota-onada": "👀 Режим просмотра — настройки у родителей",
+ "Hali joy belgilanmagan": "Места ещё не отмечены",
  "Qalqon Pro": "Qalqon Pro",
  "Hozir hamma uchun bepul — imkoniyatlarni ko'ring": "Сейчас бесплатно для всех — посмотрите возможности",
  "Telefon ekraniga qo'shish": "Добавить на экран телефона",

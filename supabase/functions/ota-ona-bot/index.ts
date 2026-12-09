@@ -514,6 +514,462 @@ async function botAiDost(msg: any, lang: string): Promise<void> {
   }
 }
 
+// ============================================================================
+// BUVI-BUVALAR — "faqat ko'radi" rejimi (2026-12-09, 36-migratsiya).
+// Ruxsat ro'yxati: faqat o'qish va "Hozir qayerda?" so'rovi. Yangi amal
+// qo'shilsa, u buvi-buvaga avtomatik YOPIQ (xavfsiz tomon).
+// ============================================================================
+const KORUVCHI_RUXSAT = new Set([
+  "check_role", "my_family", "list_children", "plan_status", "link_telegram_status",
+  "chat_unread", "referral_status", "radar_status", "list_geofences", "child_overview",
+  "list_devices", "coparent_list", "panel_bootstrap", "location_history", "day_route",
+  "weekly_report", "screen_time_report", "app_stats", "request_location", "walk_status",
+  "my_transparency", "leave_family", "entry_status", "league_status", "notification_settings",
+  "security_overview", "get_curfew_policy", "time_bank_status", "duel_status",
+  "push_register", "push_unregister", "web_logout",
+]);
+const korishKesh = new Map<number, { v: boolean; t: number }>();
+async function faqatKorishmi(telegramId: number): Promise<boolean> {
+  if (!db || !telegramId) return false;
+  const k = korishKesh.get(telegramId);
+  if (k && Date.now() - k.t < 60_000) return k.v;
+  // select("*"): migratsiya qo'llanmagan bo'lsa ham so'rov yiqilmaydi.
+  const { data } = await db.from("family_parents").select("*").eq("telegram_id", telegramId).limit(1);
+  const v = !!(data && data[0] && data[0].faqat_korish === true);
+  korishKesh.set(telegramId, { v, t: Date.now() });
+  return v;
+}
+
+// ============================================================================
+// FARZAND TELEFONIGA JIM BUYRUQ (FCM data, bildirishnomasiz).
+// Android ilova uni QalqonMessagingService'da oladi: "tezkor" — Yo'ldaman
+// davomida joylashuvni har ~30 s yuborish, "joy" — hoziroq bitta yangi nuqta.
+// ============================================================================
+async function sendDataPush(familyCode: string, subjectIds: string[], data: Record<string, string>): Promise<number> {
+  if (!db || !subjectIds.length) return 0;
+  const raw = Deno.env.get("FCM_SERVICE_ACCOUNT") || "";
+  if (!raw) return 0;
+  let sa: any;
+  try { sa = JSON.parse(raw); } catch { return 0; }
+  const access = await fcmAccessToken(sa);
+  if (!access) return 0;
+  const { data: rows } = await db.from("push_tokens").select("id, token")
+    .eq("family_code", familyCode).in("subject_id", subjectIds).limit(10);
+  let sent = 0;
+  for (const r of rows || []) {
+    try {
+      const res = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + access, "Content-Type": "application/json" },
+        body: JSON.stringify({ message: { token: r.token, data: { ...data, family: familyCode }, android: { priority: "HIGH", ttl: "300s" } } }),
+      });
+      if (res.ok) sent++;
+      else if (res.status === 404 || res.status === 400) await db.from("push_tokens").delete().eq("id", r.id);
+    } catch (e) {
+      console.error("sendDataPush:", String(e));
+    }
+  }
+  return sent;
+}
+
+// ============================================================================
+// YO'LDAMAN (2026-12-09). Farzand o'zi yoqadi: "Uyga ketyapman". Yo'l
+// davomida joylashuv tez-tez keladi, ota-ona masofani va taxminiy vaqtni
+// ko'radi; yetib kelganda kuzatuv O'ZI to'xtaydi. 10 daqiqa oldinga
+// siljimasa yoki joylashuv kelmasa — ota-onaga bir marta xabar.
+// Doimiy kuzatuv emas: eng ko'pi bilan 90 daqiqa.
+// ============================================================================
+const YOL_MAX_DAQIQA = 90;
+const YOL_TOXTADI_DAQIQA = 10;
+const PIYODA_M_SEK = 1.25; // ~4,5 km/soat
+const yolDaqiqa = (m: number) => Math.max(1, Math.round(m / (PIYODA_M_SEK * 60)));
+const masofaMatn = (m: number) => (m >= 1000 ? (Math.round(m / 100) / 10).toString().replace(".", ",") + " km" : Math.round(m / 10) * 10 + " m");
+const hududBelgisi = (nom: string) =>
+  /^uy|дом/i.test(nom) ? "🏠" : /maktab|школ/i.test(nom) ? "🏫" : /to.?garak|kurs|sport|секци/i.test(nom) ? "🎨" : "📍";
+const toshkentSoat = (iso: string | number) =>
+  new Date(new Date(iso).getTime() + 5 * 3600000).toISOString().slice(11, 16);
+
+async function yolFarzandi(actor: Actor): Promise<{ familyCode: string; childId: string } | null> {
+  if (actor.kind === "device") return { familyCode: actor.familyCode, childId: actor.childId };
+  if (actor.kind === "telegram" && (await isPairedChild(actor.telegramId))) {
+    return { familyCode: await resolveActorFamily(actor), childId: "tg_" + actor.telegramId };
+  }
+  return null;
+}
+
+async function farzandIsmi(familyCode: string, childId: string): Promise<string> {
+  if (!db) return "Farzandingiz";
+  const { data } = await db.from("child_pairings").select("child_name")
+    .eq("family_code", familyCode).eq("child_id", childId).limit(1);
+  return (data && data[0] && data[0].child_name) || "Farzandingiz";
+}
+
+async function walkStart(actor: Actor, payload: any): Promise<Response> {
+  if (!db) return jsonRes({ ok: false, error: "Baza ulanmagan" }, 500);
+  const f = await yolFarzandi(actor);
+  if (!f) return jsonRes({ ok: false, error: "Yo'ldaman'ni farzand o'zi yoqadi" }, 403);
+  const { data: zones } = await db.from("geofence_zones")
+    .select("name, center_lat, center_lng, radius_m")
+    .eq("family_code", f.familyCode).eq("child_id", f.childId);
+  const nom = String(payload.zoneName || "").trim().slice(0, 60);
+  const z = (zones || []).find((x: any) => x.name === nom);
+  if (!z) {
+    return jsonRes({
+      ok: false,
+      error: (zones || []).length ? "Bunday joy topilmadi" : "Avval ota-onang xaritada uy yoki maktabni belgilashi kerak",
+      zones: (zones || []).map((x: any) => x.name),
+    }, 400);
+  }
+  await db.from("walk_sessions").update({ ended_at: new Date().toISOString(), end_reason: "bekor" })
+    .eq("child_id", f.childId).is("ended_at", null);
+
+  const oxirgi = await lastKnownLocation(f.familyCode, f.childId);
+  const yangi = oxirgi && Date.now() - new Date(oxirgi.recordedAt).getTime() < 15 * 60000;
+  const masofa = yangi ? Math.round(distanceMeters(oxirgi!.lat, oxirgi!.lng, z.center_lat, z.center_lng)) : null;
+  const tugash = new Date(Date.now() + YOL_MAX_DAQIQA * 60000).toISOString();
+  const { data: ins, error } = await db.from("walk_sessions").insert({
+    family_code: f.familyCode,
+    child_id: f.childId,
+    to_name: z.name,
+    to_lat: z.center_lat,
+    to_lng: z.center_lng,
+    to_radius_m: Math.max(60, Math.min(500, Number(z.radius_m) || 150)),
+    start_dist_m: masofa,
+    last_dist_m: masofa,
+    last_point_at: yangi ? oxirgi!.recordedAt : null,
+    started_at: new Date().toISOString(),
+    last_progress_at: new Date().toISOString(),
+    ends_at: tugash,
+  }).select("id");
+  if (error) {
+    console.error("walk_start:", error.message);
+    return jsonRes({ ok: false, error: "Yo'ldaman hali ishga tushirilmagan. Birozdan keyin urinib ko'ring." }, 503);
+  }
+  const ism = await farzandIsmi(f.familyCode, f.childId);
+  await notifyFamilyParents(
+    f.familyCode,
+    `🚶 <b>${tgEsc(ism)} yo'lga chiqdi</b> → ${hududBelgisi(z.name)} ${tgEsc(z.name)}` +
+      (masofa !== null ? `\n${masofaMatn(masofa)} · taxminan ${yolDaqiqa(masofa)} daqiqa` : "") +
+      `\n\nYetib borganda o'zim xabar beraman.`,
+    { inline_keyboard: [[{ text: "📍 Xaritada kuzatish", web_app: { url: `${miniAppUrl()}&open=radar` } }]] }
+  );
+  await sendDataPush(f.familyCode, [f.childId], { tur: "tezkor", gacha: tugash });
+  return jsonRes({
+    ok: true,
+    walk: { id: ins && ins[0] && ins[0].id, toName: z.name, distM: masofa, etaMin: masofa !== null ? yolDaqiqa(masofa) : null, endsAt: tugash },
+  });
+}
+
+async function yolniYop(w: any, sabab: "yetdi" | "bekor" | "muddat"): Promise<boolean> {
+  const { data } = await db!.from("walk_sessions")
+    .update({ ended_at: new Date().toISOString(), end_reason: sabab })
+    .eq("id", w.id).is("ended_at", null).select("id");
+  if (!data || !data.length) return false; // boshqa so'rov allaqachon yopgan
+  await sendDataPush(w.family_code, [w.child_id], { tur: "tezkor", gacha: "" });
+  return true;
+}
+
+async function walkStop(actor: Actor, payload: any): Promise<Response> {
+  if (!db) return jsonRes({ ok: false, error: "Baza ulanmagan" }, 500);
+  let f = await yolFarzandi(actor);
+  if (!f && actor.kind === "telegram") {
+    const fam = await resolveActorFamily(actor);
+    const cid = String(payload.childId || "");
+    const { data: own } = await db.from("child_pairings").select("child_id")
+      .eq("family_code", fam).eq("child_id", cid).limit(1);
+    if (own && own[0]) f = { familyCode: fam, childId: cid };
+  }
+  if (!f) return jsonRes({ ok: false, error: "Ruxsat yo'q" }, 403);
+  const { data: faol } = await db.from("walk_sessions").select("*")
+    .eq("child_id", f.childId).eq("family_code", f.familyCode).is("ended_at", null).limit(1);
+  const w = faol && faol[0];
+  if (!w) return jsonRes({ ok: true, ended: false });
+  // "Yetdim" ni faqat farzandning o'zi aytadi; ota-ona to'xtatsa — "bekor".
+  const yetdim = payload.yetdim === true && !!(await yolFarzandi(actor));
+  if (await yolniYop(w, yetdim ? "yetdi" : "bekor")) {
+    const ism = await farzandIsmi(f.familyCode, f.childId);
+    const daq = Math.max(1, Math.round((Date.now() - new Date(w.started_at).getTime()) / 60000));
+    await notifyFamilyParents(
+      f.familyCode,
+      yetdim
+        ? `✅ <b>${tgEsc(ism)}: "${tgEsc(w.to_name)}ga yetdim"</b>\nYo'lda ${daq} daqiqa.`
+        : `ℹ️ ${tgEsc(ism)} "Yo'ldaman"ni o'chirdi (${tgEsc(w.to_name)}).`
+    );
+  }
+  return jsonRes({ ok: true, ended: true });
+}
+
+async function walkStatus(actor: Actor): Promise<Response> {
+  if (!db) return jsonRes({ ok: true, walks: [] });
+  const f = await yolFarzandi(actor);
+  const fam = f ? f.familyCode : await resolveActorFamily(actor);
+  let q = db.from("walk_sessions").select("*").eq("family_code", fam).is("ended_at", null);
+  if (f) q = q.eq("child_id", f.childId);
+  const { data, error } = await q.limit(10);
+  if (error) return jsonRes({ ok: true, walks: [] });
+  const walks = [];
+  for (const w of data || []) {
+    if (new Date(w.ends_at).getTime() < Date.now()) continue;
+    walks.push({
+      childId: w.child_id,
+      childName: await farzandIsmi(fam, w.child_id),
+      toName: w.to_name,
+      distM: w.last_dist_m,
+      startDistM: w.start_dist_m,
+      etaMin: typeof w.last_dist_m === "number" ? yolDaqiqa(w.last_dist_m) : null,
+      lastPointAt: w.last_point_at,
+      startedAt: w.started_at,
+      endsAt: w.ends_at,
+    });
+  }
+  // Farzandga — qayerga borishi mumkin bo'lgan joylar (ota-ona belgilagan hududlar).
+  let joylar: string[] | undefined;
+  if (f) {
+    const { data: z } = await db.from("geofence_zones").select("name")
+      .eq("family_code", f.familyCode).eq("child_id", f.childId).limit(20);
+    joylar = (z || []).map((x: any) => x.name);
+  }
+  return jsonRes({ ok: true, walks, ...(joylar ? { joylar } : {}) });
+}
+
+/** Har yangi nuqtada (evaluateGeofences ichidan): masofa va "yetdi". */
+async function yolNuqtasi(familyCode: string, childId: string, lat: number, lng: number, aniqlik: number | null) {
+  if (!db) return;
+  const { data, error } = await db.from("walk_sessions").select("*")
+    .eq("child_id", childId).eq("family_code", familyCode).is("ended_at", null).limit(1);
+  if (error) return; // migratsiya hali yo'q
+  const w = data && data[0];
+  if (!w || new Date(w.ends_at).getTime() < Date.now()) return;
+  const masofa = Math.round(distanceMeters(lat, lng, w.to_lat, w.to_lng));
+  const xato = Math.min(100, Number(aniqlik) || 0);
+  if (masofa <= w.to_radius_m + xato) {
+    if (await yolniYop(w, "yetdi")) {
+      const ism = await farzandIsmi(familyCode, childId);
+      const daq = Math.max(1, Math.round((Date.now() - new Date(w.started_at).getTime()) / 60000));
+      await notifyFamilyParents(familyCode, `${hududBelgisi(w.to_name)} <b>${tgEsc(ism)} ${tgEsc(w.to_name)}ga yetdi</b>\nYo'lda ${daq} daqiqa. Kuzatuv o'chdi.`);
+    }
+    return;
+  }
+  const yangilash: Record<string, unknown> = { last_dist_m: masofa, last_point_at: new Date().toISOString() };
+  // 40 m dan ko'p yaqinlashsa — "harakatda" (GPS titrashi hisobga olinmaydi).
+  if (w.last_dist_m === null || masofa < Number(w.last_dist_m) - 40) {
+    yangilash.last_progress_at = new Date().toISOString();
+    yangilash.stall_alert_at = null;
+  }
+  await db.from("walk_sessions").update(yangilash).eq("id", w.id);
+}
+
+/** cron_tez: muddati tugagan va to'xtab qolgan yo'llar. */
+async function yollarniTekshir(): Promise<number> {
+  if (!db) return 0;
+  const { data, error } = await db.from("walk_sessions").select("*").is("ended_at", null).limit(200);
+  if (error) return 0;
+  let n = 0;
+  const hozir = Date.now();
+  for (const w of data || []) {
+    const ism = await farzandIsmi(w.family_code, w.child_id);
+    const tugmalar = { inline_keyboard: [[
+      { text: "📍 Hozir qayerda?", callback_data: `askloc_${w.child_id}` },
+      { text: "🗺 Xaritada", web_app: { url: `${miniAppUrl()}&open=radar` } },
+    ]] };
+    if (new Date(w.ends_at).getTime() < hozir) {
+      if (await yolniYop(w, "muddat")) {
+        n++;
+        await notifyFamilyParents(w.family_code,
+          `⏳ <b>${tgEsc(ism)}ning "Yo'ldaman"i tugadi</b>, lekin ${tgEsc(w.to_name)}ga yetgani ko'rinmadi.` +
+            (typeof w.last_dist_m === "number" ? `\nOxirgi masofa: ${masofaMatn(w.last_dist_m)}.` : ""),
+          tugmalar);
+      }
+      continue;
+    }
+    const jim = !w.last_point_at || hozir - new Date(w.last_point_at).getTime() > YOL_TOXTADI_DAQIQA * 60000;
+    const turibdi = hozir - new Date(w.last_progress_at).getTime() > YOL_TOXTADI_DAQIQA * 60000;
+    if ((jim || turibdi) && !w.stall_alert_at && hozir - new Date(w.started_at).getTime() > YOL_TOXTADI_DAQIQA * 60000) {
+      await db.from("walk_sessions").update({ stall_alert_at: new Date().toISOString() }).eq("id", w.id);
+      n++;
+      await notifyFamilyParents(w.family_code,
+        jim
+          ? `📡 <b>${tgEsc(ism)}dan ${YOL_TOXTADI_DAQIQA} daqiqadan beri joylashuv kelmayapti</b> (yo'lda, ${tgEsc(w.to_name)}ga).` +
+            (w.last_point_at ? `\nOxirgi nuqta: ${toshkentSoat(w.last_point_at)}.` : "")
+          : `⚠️ <b>${tgEsc(ism)} ${YOL_TOXTADI_DAQIQA} daqiqadan beri oldinga siljimayapti</b> (${tgEsc(w.to_name)}ga ${masofaMatn(Number(w.last_dist_m) || 0)} qoldi).\nBalki do'koniga kirgandir — bilish uchun so'rang.`,
+        tugmalar);
+    }
+  }
+  return n;
+}
+
+// ============================================================================
+// HALI QAYTMADI (2026-12-09). Ota-ona hech narsa sozlamaydi: oxirgi 4
+// haftada farzand odatda soat nechada uyga kelishini o'zimiz hisoblaymiz
+// (mediana). Bugun uydan chiqqan, odatdagidan 30 daqiqa o'tib ham "Uy"ga
+// kirmagan bo'lsa — kuniga bir marta xabar. Kamida 5 kunlik ma'lumot kerak,
+// aks holda jim turamiz (taxmin bilan bezovta qilmaymiz).
+// ============================================================================
+const KECH_ORTIQ_DAQIQA = 30;
+const toshkentKunMin = (iso: string) => {
+  const d = new Date(new Date(iso).getTime() + 5 * 3600000);
+  return { kun: d.toISOString().slice(0, 10), min: d.getUTCHours() * 60 + d.getUTCMinutes(), hafta: d.getUTCDay() };
+};
+const minSoat = (m: number) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+
+/** Sof funksiya (sinov uchun alohida): hodisalardan odatiy kelish va bugungi holat. */
+function kechQolishHisobi(
+  hodisalar: Array<{ alert_type: string; created_at: string }>,
+  hozirIso: string
+): { odatiy: number | null; kunlar: number; kech: boolean } {
+  const hozir = toshkentKunMin(hozirIso);
+  const kunlar = new Map<string, Array<{ t: string; min: number }>>();
+  for (const h of [...hodisalar].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
+    const k = toshkentKunMin(h.created_at);
+    if (!kunlar.has(k.kun)) kunlar.set(k.kun, []);
+    kunlar.get(k.kun)!.push({ t: h.alert_type, min: k.min });
+  }
+  const kelishlar: number[] = [];
+  for (const [kun, ro] of kunlar) {
+    if (kun === hozir.kun) continue;
+    const hafta = new Date(kun + "T12:00:00Z").getUTCDay();
+    if (hafta === 0) continue; // yakshanba — maktab yo'q
+    let chiqdi = false;
+    for (const r of ro) {
+      if (r.t === "exit") chiqdi = true;
+      else if (r.t === "enter" && chiqdi && r.min >= 11 * 60 && r.min <= 20 * 60) { kelishlar.push(r.min); break; }
+    }
+  }
+  if (kelishlar.length < 5) return { odatiy: null, kunlar: kelishlar.length, kech: false };
+  kelishlar.sort((a, b) => a - b);
+  const odatiy = kelishlar[Math.floor(kelishlar.length / 2)];
+  const bugun = kunlar.get(hozir.kun) || [];
+  const oxirgi = bugun[bugun.length - 1];
+  const kech = hozir.hafta !== 0 && !!oxirgi && oxirgi.t === "exit" &&
+    hozir.min > odatiy + KECH_ORTIQ_DAQIQA && hozir.min < odatiy + 180 && hozir.min < 21 * 60;
+  return { odatiy, kunlar: kelishlar.length, kech };
+}
+
+// Sinov uchun (tests/security): sof hisobni tashqaridan tekshirish.
+(globalThis as any).__kechQolishHisobi = kechQolishHisobi;
+
+async function kechQolganlarniTekshir(): Promise<number> {
+  if (!db) return 0;
+  const hozirIso = new Date().toISOString();
+  const soat = toshkentKunMin(hozirIso).min / 60;
+  if (soat < 11.5 || soat > 21) return 0;
+  const { data: uylar } = await db.from("geofence_zones").select("family_code, child_id, name").limit(5000);
+  const uyZonalar = (uylar || []).filter((z: any) => /^\s*uy|дом/i.test(String(z.name || "")));
+  let n = 0;
+  for (const z of uyZonalar) {
+    if ((await getPlan(z.family_code)) !== "pro") continue;
+    const { data: hod } = await db.from("geofence_alerts").select("alert_type, created_at, zone_name")
+      .eq("family_code", z.family_code).eq("child_id", z.child_id)
+      .gte("created_at", new Date(Date.now() - 29 * 86400000).toISOString()).limit(1000);
+    const uyHodisalari = (hod || []).filter((h: any) => h.zone_name === z.name);
+    const h = kechQolishHisobi(uyHodisalari, hozirIso);
+    if (!h.kech || h.odatiy === null) continue;
+    // Shu yo'nalishda "Yo'ldaman" yoqilgan bo'lsa — u o'zi kuzatadi.
+    const { data: yol } = await db.from("walk_sessions").select("id").eq("child_id", z.child_id).is("ended_at", null).limit(1);
+    if (yol && yol.length) continue;
+    const { error } = await db.from("late_alerts").insert({
+      child_id: z.child_id, kun: toshkentKunMin(hozirIso).kun, family_code: z.family_code, odatiy_min: h.odatiy,
+    });
+    if (error) continue; // bugun allaqachon yuborilgan (yoki migratsiya yo'q)
+    const ism = await farzandIsmi(z.family_code, z.child_id);
+    const oxirgi = await lastKnownLocation(z.family_code, z.child_id);
+    n++;
+    await notifyFamilyParents(z.family_code,
+      `⏰ <b>${tgEsc(ism)} hali uyga qaytmadi</b>\nOdatda ${minSoat(h.odatiy)} atrofida keladi, hozir ${toshkentSoat(hozirIso)}.` +
+        (oxirgi ? `\nOxirgi joylashuv: ${toshkentSoat(oxirgi.recordedAt)}.` : ""),
+      { inline_keyboard: [[
+        { text: "📍 Hozir qayerda?", callback_data: `askloc_${z.child_id}` },
+        { text: "🗺 Xaritada", web_app: { url: `${miniAppUrl()}&open=radar` } },
+      ]] });
+  }
+  return n;
+}
+
+// ============================================================================
+// BOTDA "FARZANDIM BUGUN" VIDJETI (Bot API 10.4, sendWidget).
+// Xabar ichidagi jonli karta: ekranda turganda har 30 s da botdan yangi
+// holatni so'raydi (Telegram cheklovi — 5 s da bittadan ko'p emas). Bot
+// javobni radar_status'dan oladi — Mini App bilan bir xil ma'lumot va
+// bir xil ruxsat tekshiruvi. Vidjet tarmoqqa chiqa olmaydi, faqat botga.
+// ============================================================================
+const VIDJET_HTML = `<style>
+body{margin:0;font:14px/1.35 -apple-system,system-ui,sans-serif;color:light-dark(#0f2a4a,#e8f0fa)}
+.b{background:linear-gradient(120deg,#0f2a4a,#1b4f8a);color:#fff;padding:10px 12px;border-radius:12px 12px 0 0}
+.b b{font-size:15px}.b small{display:block;opacity:.8;font-size:11.5px}
+.r{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid light-dark(#eef3f8,#2a3a4f)}
+.r:last-child{border:0}.n{font-weight:800;flex:1}.h{font-size:13px}.t{font-size:11.5px;opacity:.65;white-space:nowrap}
+.e{padding:10px 12px;opacity:.7;font-size:13px}
+</style><div class="b"><b>🛡 Farzandim bugun</b><small id="v">yangilanmoqda…</small></div><div id="k"><div class="e">Yuklanmoqda…</div></div>
+<script>
+var W=window.TelegramWidget,k=document.getElementById('k'),v=document.getElementById('v');
+function q(s){return String(s==null?'':s).replace(/[&<>]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})}
+function yoz(j){if(!j||!j.k||!j.k.length){k.innerHTML='<div class="e">Farzand ulanmagan.</div>';return}
+k.innerHTML=j.k.map(function(x){var t=x.m==null?'':x.m<1?'hozir':x.m<60?x.m+' daq oldin':Math.round(x.m/60)+' soat oldin';
+return '<div class="r"><span class="n">'+q(x.n)+'</span><span class="h">'+q(x.h)+'</span><span class="t">'+q(t)+'</span></div>'}).join('');
+v.textContent='yangilandi '+new Date().toTimeString().slice(0,5)}
+function ol(){W.request('h').then(function(a){try{yoz(JSON.parse(a.result))}catch(e){}},function(e){v.textContent=e.code==='RATE_LIMITED'?'biroz kuting…':'aloqa yo\\'q'})}
+try{yoz(JSON.parse(W.chatData))}catch(e){}
+W.onEvent('activated',ol);ol();setInterval(ol,30000);W.ready&&W.ready();
+</script>`;
+
+/** Vidjet uchun ixcham holat (≤1024 bayt). */
+async function vidjetHolati(from: any): Promise<string> {
+  const ichki = new Request("https://ichki/vidjet", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ type: "radar_status", initData: await ichkiInitData(from) }),
+  });
+  let j: any = null;
+  try { j = await (await handleRequest(ichki)).json(); } catch { j = null; }
+  const kids = (j && j.ok && Array.isArray(j.children) ? j.children : []).slice(0, 4);
+  const bugun = toshkentKunMin(new Date().toISOString()).kun;
+  const k = kids.map((x: any) => {
+    const ev = (x.events || []).find((e: any) => toshkentKunMin(e.created_at).kun === bugun);
+    const h = ev
+      ? (ev.alert_type === "enter" ? hududBelgisi(ev.zone_name || "") + " " + String(ev.zone_name || "").slice(0, 16) + "da" : "🚶 yo'lda")
+      : x.lastPing ? "📍 so'nggi joy" : "— joylashuv yo'q";
+    const m = x.lastPing && x.lastPing.recorded_at ? Math.max(0, Math.round((Date.now() - new Date(x.lastPing.recorded_at).getTime()) / 60000)) : null;
+    return { n: String(x.childName || "Farzand").slice(0, 20), h, m };
+  });
+  return JSON.stringify({ k }).slice(0, 1000);
+}
+
+async function vidjetYubor(chatId: number, from: any, lang: string): Promise<void> {
+  const holat = await vidjetHolati(from);
+  const r = await (await fetch(`${TELEGRAM_API}/sendWidget`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      chat_id: chatId,
+      html: VIDJET_HTML,
+      chat_data: holat,
+      allow_queries: true,
+      reply_markup: rangla({ inline_keyboard: [[{ text: lang === "ru" ? "📱 Открыть панель" : "📱 Panelni ochish", web_app: { url: `${miniAppUrl()}&lang=${lang}` } }]] }),
+    }),
+  })).json().catch(() => null);
+  if (!r || !r.ok) {
+    // Telegram'i eski yoki vidjet hali yoqilmagan — oddiy matn bilan.
+    let j: any = {};
+    try { j = JSON.parse(holat); } catch { j = {}; }
+    const qatorlar = (j.k || []).map((x: any) => `• <b>${tgEsc(x.n)}</b> — ${tgEsc(x.h)}` + (x.m != null ? ` (${x.m} daq oldin)` : ""));
+    await sendMessage(chatId, "🛡 <b>Farzandim bugun</b>\n\n" + (qatorlar.join("\n") || "Farzand ulanmagan."));
+  }
+}
+
+async function vidjetSoroviniJavobla(wq: any): Promise<void> {
+  let data = "";
+  try {
+    if (await isFamilyApproved(wq.from.id)) data = await vidjetHolati(wq.from);
+  } catch (e) {
+    console.error("vidjet:", String(e));
+  }
+  await fetch(`${TELEGRAM_API}/answerWidgetQuery`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ widget_query_id: wq.id, data }),
+  }).catch(() => null);
+}
+
 /** Qurilma tokenini tekshirib, u bog'langan oila/farzandni qaytaradi. */
 async function verifyDeviceToken(
   token: unknown
@@ -1473,6 +1929,10 @@ async function evaluateGeofences(
 ): Promise<Array<{ zone: string; type: string; message: string }>> {
   if (!db) return [];
 
+  // "Yo'ldaman" faol bo'lsa — masofa va yetib kelish shu yerda tekshiriladi:
+  // bu funksiya barcha yo'llardan (Android, Mini App, Telegram jonli) keladi.
+  try { await yolNuqtasi(familyCode, childId, lat, lng, accuracyM ?? null); } catch (e) { console.error("yolNuqtasi:", String(e)); }
+
   // Aniqligi past nuqtadan hudud haqida xulosa chiqarmaymiz.
   //
   // Telefon GPS ko'rmasa (uy ichida, deraza yonida emas), joylashuvni
@@ -1688,6 +2148,7 @@ async function ensureBotCommands() {
     });
     const commands = [
       { command: "start", description: "Boshlash" },
+      { command: "holat", description: "Farzandim bugun — jonli karta" },
       { command: "yordam", description: "Yordam, sayt va aloqa" },
     ];
     await fetch(`${TELEGRAM_API}/setMyCommands`, {
@@ -3012,7 +3473,7 @@ function getStartKeyboard(userId: string | number, lang: string = "uz", isChild:
     return {
       inline_keyboard: [
         [{ text: "📱 Открыть панель (Mini App)", web_app: { url: `${miniAppUrl()}&lang=ru` } }],
-        [{ text: "📍 Где мой ребёнок?", callback_data: "action_where" }],
+        [{ text: "📍 Где мой ребёнок?", callback_data: "action_where" }, { text: "🛡 Сегодня (карточка)", callback_data: "action_vidjet" }],
         [{ text: "📊 Время по приложениям", callback_data: "action_reels" }],
         [{ text: "👶 Подключить ребёнка", web_app: { url: `${miniAppUrl()}&lang=ru&open=ulash` } }],
         [{ text: "📲 Код для входа В МОЙ телефон", callback_data: "action_app_code" }],
@@ -3024,7 +3485,7 @@ function getStartKeyboard(userId: string | number, lang: string = "uz", isChild:
   return {
     inline_keyboard: [
       [{ text: "📱 Ota-ona paneli (Mini App)", web_app: { url: `${miniAppUrl()}&lang=uz` } }],
-      [{ text: "📍 Farzandim qayerda?", callback_data: "action_where" }],
+      [{ text: "📍 Farzandim qayerda?", callback_data: "action_where" }, { text: "🛡 Bugun (jonli karta)", callback_data: "action_vidjet" }],
       [{ text: "📊 Ilovalar bo'yicha vaqt", callback_data: "action_reels" }],
       // 2 daqiqada ulash ustasi to'g'ridan-to'g'ri ochiladi (2026-12-09).
       [{ text: "👶 Farzandni ulash — 2 daqiqa", web_app: { url: `${miniAppUrl()}&lang=uz&open=ulash` } }],
@@ -4346,9 +4807,9 @@ async function handleCoParentJoin(chatId: number, code: string, firstName: strin
   if (!db) return;
   const { data: rows } = await db
     .from("parent_pair_codes")
-    .select("code, family_code, parent_telegram_id, expires_at, used_at")
+    .select("code, family_code, parent_telegram_id, expires_at, used_at, purpose")
     .eq("code", code)
-    .eq("purpose", "co_parent")
+    .in("purpose", ["co_parent", "viewer"])
     .limit(1);
   const row = rows && rows[0];
   if (!row || row.used_at || new Date(row.expires_at).getTime() < Date.now()) {
@@ -4389,6 +4850,7 @@ async function handleCoParentJoin(chatId: number, code: string, firstName: strin
     return;
   }
 
+  const korishRejimi = row.purpose === "viewer";
   const mavjud = await coParentFamily(chatId);
   if (mavjud && mavjud !== row.family_code) {
     await sendMessage(
@@ -4415,8 +4877,9 @@ async function handleCoParentJoin(chatId: number, code: string, firstName: strin
       telegram_id: chatId,
       family_code: row.family_code,
       name: firstName,
-      role: "mother",
+      role: korishRejimi ? "viewer" : "mother",
       added_by: row.parent_telegram_id,
+      ...(korishRejimi ? { faqat_korish: true } : {}),
     });
     if (error) {
       console.error("family_parents insert:", error.message);
@@ -4432,6 +4895,23 @@ async function handleCoParentJoin(chatId: number, code: string, firstName: strin
       .eq("code", code);
   }
   familyCodeMiss.delete(chatId);
+
+  if (korishRejimi) {
+    await sendMessage(
+      chatId,
+      "✅ <b>Siz oilaga qo'shildingiz!</b>\n\n" +
+        "Nevarangiz maktabga yetganda, uyga qaytganda va SOS bosganda sizga ham xabar keladi.\n\n" +
+        "Siz <b>ko'rish rejimidasiz</b>: sozlamalarni o'zgartirib bo'lmaydi — ular ota-onada.",
+      { inline_keyboard: [[{ text: "👀 Nevaram qayerda?", web_app: { url: miniAppUrl() } }]] }
+    );
+    if (Number(row.parent_telegram_id) > 0) {
+      await sendMessage(
+        Number(row.parent_telegram_id),
+        "👵 <b>" + (firstName ? escapeHtmlText(firstName) : "Buvi-buva") + " oilaga qo'shildi (faqat ko'radi).</b>\n\nKerak bo'lsa, panelda «Ota-onalar» bo'limidan olib tashlashingiz mumkin."
+      );
+    }
+    return;
+  }
 
   await sendMessage(
     chatId,
@@ -5987,7 +6467,7 @@ async function handleRequest(req: Request): Promise<Response> {
     const NO_ACTOR_TYPES = [
       "device_pair", "device_pair_preview", "parent_pair", "cron_daily_digest", "cron_live_reminder",
       "cron_evening_check", "web_login", "web_logout", "google_login", "setup_webhook",
-      "app_login_start", "app_login_poll", "site_visit", "cron_site_report",
+      "app_login_start", "app_login_poll", "site_visit", "cron_site_report", "cron_tez",
     ];
     let actor: Actor | null = null;
     if (typeof payload?.type === "string" && !NO_ACTOR_TYPES.includes(payload.type)) {
@@ -6014,6 +6494,28 @@ async function handleRequest(req: Request): Promise<Response> {
         );
       }
     }
+
+    // BUVI-BUVALAR (faqat ko'radi). Ruxsat ro'yxati — "nima taqiqlangan"
+    // emas, "nima ruxsat" bo'yicha: yangi yozuvchi amal qo'shilsa, u
+    // avtomatik ravishda buvi-buvaga yopiq bo'ladi.
+    if (actor && actor.kind === "telegram" && (await faqatKorishmi(actor.telegramId)) &&
+        !KORUVCHI_RUXSAT.has(String(payload.type))) {
+      return jsonRes({ ok: false, error: "Bu amalni faqat ota-ona bajara oladi (sizda ko'rish rejimi).", faqatKorish: true }, 403);
+    }
+
+    // Har 5 daqiqada (pg_cron, 36-migratsiya): "Yo'ldaman" va "Hali qaytmadi".
+    if (payload.type === "cron_tez") {
+      if (!WEBHOOK_SECRET || req.headers.get("x-telegram-bot-api-secret-token") !== WEBHOOK_SECRET) {
+        return jsonRes({ ok: false, error: "forbidden" }, 403);
+      }
+      const yol = await yollarniTekshir();
+      const kech = await kechQolganlarniTekshir();
+      return jsonRes({ ok: true, yol, kech });
+    }
+
+    if (payload.type === "walk_start") return await walkStart(actor!, payload);
+    if (payload.type === "walk_stop") return await walkStop(actor!, payload);
+    if (payload.type === "walk_status") return await walkStatus(actor!);
 
     // Sayt hisoblagichi (qalqonai.uz) — ochiq, hisobsiz.
     if (payload.type === "site_visit") return await handleSiteVisit(payload, req);
@@ -6080,7 +6582,8 @@ async function handleRequest(req: Request): Promise<Response> {
         body: JSON.stringify({
           url: manzil,
           secret_token: WEBHOOK_SECRET,
-          ...(r.allowed_updates ? { allowed_updates: r.allowed_updates } : {}),
+          // Vidjet so'rovlari (Bot API 10.4) ro'yxatda bo'lmasa, Telegram ularni yubormaydi.
+          ...(r.allowed_updates ? { allowed_updates: Array.from(new Set([...r.allowed_updates, "widget_query"])) } : {}),
           ...(r.max_connections ? { max_connections: r.max_connections } : {}),
         }),
       })).json();
@@ -6100,7 +6603,7 @@ async function handleRequest(req: Request): Promise<Response> {
       const RUXSAT = new Set([
         "check_role", "my_family", "list_children", "plan_status", "link_telegram_status",
         "chat_unread", "referral_status", "radar_status", "list_geofences", "child_overview",
-        "list_devices", "coparent_list",
+        "list_devices", "coparent_list", "walk_status",
       ]);
       const royxat = Array.isArray(payload.requests) ? payload.requests.slice(0, 12) : [];
       const kalit = {
@@ -9982,9 +10485,12 @@ async function handleRequest(req: Request): Promise<Response> {
         return jsonRes({ ok: false, error: "Avval ro'yxatdan o'ting" }, 400);
       }
 
-      const { data: bor } = await db.from("family_parents").select("telegram_id")
-        .eq("family_code", familyCode).limit(5);
-      if ((bor || []).length >= 3) {
+      const { data: bor } = await db.from("family_parents").select("*")
+        .eq("family_code", familyCode).limit(10);
+      // Ota-onalar 3 tagacha, buvi-buvalar alohida 4 tagacha.
+      const korishSorov = payload.korish === true;
+      const shuTurdagi = (bor || []).filter((r: any) => !!r.faqat_korish === korishSorov).length;
+      if (shuTurdagi >= (korishSorov ? 4 : 3)) {
         return jsonRes({ ok: false, error: "Oilada ota-onalar soni chegaraga yetgan" }, 400);
       }
 
@@ -9995,11 +10501,13 @@ async function handleRequest(req: Request): Promise<Response> {
       // 24 soat: ona havolani darhol ochmasligi mumkin (ishda, telefoni
       // yonida emas). 15 daqiqalik muddat bu yerda faqat qayta-qayta
       // "havola eskirdi" degan xabarga olib kelardi.
+      // Buvi-buva (faqat ko'radi) yoki ikkinchi ota-ona.
+      const korish = payload.korish === true;
       const { error } = await db.from("parent_pair_codes").insert({
         code,
         family_code: familyCode,
         parent_telegram_id: actor!.telegramId,
-        purpose: "co_parent",
+        purpose: korish ? "viewer" : "co_parent",
         expires_at: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
       });
       if (error) {
@@ -10008,8 +10516,9 @@ async function handleRequest(req: Request): Promise<Response> {
       }
 
       const deepLink = `https://t.me/qalqon_aibot?start=ona_${code}`;
-      const shareText =
-        "Farzandimizni birga kuzataylik: Qalqon AI'da oilamizga qo'shiling. Havolani bosing — bot hammasini o'zi qiladi.";
+      const shareText = korish
+        ? "Nevarangiz qayerdaligini va yaxshi ekanini ko'rib turing: Qalqon AI. Havolani bosing — bot hammasini o'zi qiladi."
+        : "Farzandimizni birga kuzataylik: Qalqon AI'da oilamizga qo'shiling. Havolani bosing — bot hammasini o'zi qiladi.";
       return jsonRes({
         ok: true,
         code,
@@ -10029,8 +10538,8 @@ async function handleRequest(req: Request): Promise<Response> {
       const [{ data: reg }, { data: qoshimcha }] = await Promise.all([
         db.from("parent_registrations").select("parent_name, parent_telegram_id")
           .eq("family_code", familyCode).limit(1),
-        db.from("family_parents").select("telegram_id, name, role, created_at")
-          .eq("family_code", familyCode).order("created_at", { ascending: true }).limit(5),
+        db.from("family_parents").select("*")
+          .eq("family_code", familyCode).order("created_at", { ascending: true }).limit(10),
       ]);
       const r = reg && reg[0];
       if (!r) return jsonRes({ ok: true, parents: [], canInvite: false });
@@ -10043,9 +10552,17 @@ async function handleRequest(req: Request): Promise<Response> {
           main: false,
           me: Number(p.telegram_id) === Number(actor!.telegramId),
           since: p.created_at,
+          korish: !!p.faqat_korish,
         })),
       ];
-      return jsonRes({ ok: true, parents, canInvite: menAsosiy && (qoshimcha || []).length < 3 });
+      const otaOnalar = (qoshimcha || []).filter((p: any) => !p.faqat_korish).length;
+      const buvilar = (qoshimcha || []).filter((p: any) => !!p.faqat_korish).length;
+      return jsonRes({
+        ok: true,
+        parents,
+        canInvite: menAsosiy && otaOnalar < 3,
+        canInviteViewer: menAsosiy && buvilar < 4,
+      });
     }
 
     if (payload.type === "coparent_remove") {
@@ -10813,7 +11330,7 @@ async function handleRequest(req: Request): Promise<Response> {
       }
 
       return new Response(
-        JSON.stringify({ ok: true, role: "parent", familyCode: actor!.familyCode }),
+        JSON.stringify({ ok: true, role: "parent", familyCode: actor!.familyCode, faqatKorish: await faqatKorishmi(actor!.telegramId) }),
         { status: 200, headers: { "Content-Type": "application/json" } }
       );
     }
@@ -11304,6 +11821,12 @@ async function handleRequest(req: Request): Promise<Response> {
 
     const update = payload;
 
+    // Vidjetdan so'rov ("Farzandim bugun" kartasi) — 15 s ichida javob kerak.
+    if (update.widget_query) {
+      await vidjetSoroviniJavobla(update.widget_query);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+
     // 0. JONLI JOYLASHUV (Telegram "Live Location").
     //
     // Telegram foydalanuvchi harakatlanganda joylashuvni FONDA o'zi yangilab
@@ -11483,6 +12006,11 @@ async function handleRequest(req: Request): Promise<Response> {
       const isApproved = isAdmin || (await isFamilyApproved(chatId));
 
       await answerCallbackQuery(cb.id);
+
+      if (data === "action_vidjet") {
+        if (isApproved) await vidjetYubor(chatId, cb.from, lang);
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
 
       // Admin Tasdiqlash Callbacklari.
       //
@@ -11789,6 +12317,12 @@ async function handleRequest(req: Request): Promise<Response> {
           `🆔 <b>Sizning Telegram ID'ingiz:</b> <code>${tgEsc(msg.from.id)}</code>\n\n` +
             (isAdmin ? "✅ Siz administrator sifatida tanilgansiz." : "Siz administrator ro'yxatida emassiz.")
         );
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+
+      if (/^\/holat\b/.test(text)) {
+        if (isApproved) await vidjetYubor(chatId, msg.from, lang);
+        else await sendMessage(chatId, "⚠️ Avval ro'yxatdan o'ting — /start");
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }
 

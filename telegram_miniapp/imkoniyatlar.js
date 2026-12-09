@@ -415,6 +415,162 @@
         pufak.addEventListener('click', tugat);
     };
 
+
+    // =====================================================================
+    // 6. YO'LDAMAN (farzand)
+    // Farzand joyni tanlaydi → server ota-onaga xabar beradi → ilova ochiq
+    // turganda joylashuv har ~20 s yuboriladi (Android ilova esa fonda ham
+    // yuboradi). Yetib kelganda server yo'lni o'zi yopadi.
+    // =====================================================================
+    let yolKuzatuv = null, yolGeo = null, yolOxirgiYuborish = 0;
+
+    function yolTozala() {
+        if (yolKuzatuv) { clearInterval(yolKuzatuv); yolKuzatuv = null; }
+        if (yolGeo !== null && navigator.geolocation) { navigator.geolocation.clearWatch(yolGeo); yolGeo = null; }
+    }
+
+    function yolGeoBoshla() {
+        if (!navigator.geolocation || yolGeo !== null) return;
+        yolGeo = navigator.geolocation.watchPosition((pos) => {
+            if (Date.now() - yolOxirgiYuborish < 20000) return;
+            yolOxirgiYuborish = Date.now();
+            server({
+                type: 'child_report_location', reason: 'yol',
+                lat: pos.coords.latitude, lng: pos.coords.longitude,
+                accuracyM: Math.round(pos.coords.accuracy || 0) || null,
+                recordedAt: new Date(pos.timestamp || Date.now()).toISOString()
+            }).catch(() => {});
+        }, () => {}, { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 });
+    }
+
+    const belgi = (nom) => /^uy|дом/i.test(nom) ? '🏠' : /maktab|школ/i.test(nom) ? '🏫' : /to.?garak|kurs|sport/i.test(nom) ? '🎨' : '📍';
+    const masofa = (m) => m == null ? '' : m >= 1000 ? (Math.round(m / 100) / 10).toString().replace('.', ',') + ' km' : (Math.round(m / 10) * 10) + ' m';
+
+    function yolEkrani(w) {
+        const box = document.getElementById('yolIchi');
+        if (!box) return;
+        const jami = w.startDistM || w.distM || 0;
+        const foiz = jami && w.distM != null ? Math.max(4, Math.min(100, Math.round((1 - w.distM / jami) * 100))) : 8;
+        box.innerHTML =
+            '<div class="yol-jonli">' +
+                '<div class="yol-sarlavha">' + belgi(w.toName) + ' ' + esc(w.toName) + 'ga ketyapsan</div>' +
+                '<div class="yol-kichik">Onang yo\'lingni ko\'rib turibdi</div>' +
+                '<div class="yol-katta">' + (w.etaMin != null ? esc(w.etaMin) + ' daqiqa' : '…') + '</div>' +
+                '<div class="yol-kichik">' + (w.distM != null ? esc(masofa(w.distM)) + ' qoldi' : 'joylashuv aniqlanmoqda') + '</div>' +
+                '<div class="yol-chiziq"><i style="width:' + foiz + '%"></i></div>' +
+            '</div>' +
+            '<div class="yol-tugmalar">' +
+                '<button type="button" class="yol-yetdim" onclick="qalqonYolTugat(true)">🏁 Yetdim</button>' +
+                '<button type="button" class="yol-bekor" onclick="qalqonYolTugat(false)">To\'xtatish</button>' +
+            '</div>' +
+            '<p class="yol-izoh">Yetib borganingda kuzatuv o\'zi o\'chadi. 10 daqiqa bir joyda tursang yoki joylashuv kelmay qolsa, onangga xabar boradi.</p>';
+    }
+
+    async function yolYangila() {
+        const j = await server({ type: 'walk_status' });
+        const w = j && j.ok && (j.walks || [])[0];
+        if (w) { yolEkrani(w); yolGeoBoshla(); return j; }
+        yolTozala();
+        return j;
+    }
+
+    window.qalqonYolOch = async function () {
+        if (typeof openSubpage === 'function') openSubpage('modal-yol');
+        const box = document.getElementById('yolIchi');
+        if (box) box.innerHTML = '<div class="yol-kichik">Yuklanmoqda…</div>';
+        const j = await yolYangila();
+        if (j && j.ok && (j.walks || []).length) {
+            if (!yolKuzatuv) yolKuzatuv = setInterval(() => {
+                const m = document.getElementById('modal-yol');
+                if (!m || !m.classList.contains('active')) return;
+                yolYangila();
+            }, 15000);
+            return;
+        }
+        const joylar = (j && j.joylar) || [];
+        if (!box) return;
+        box.innerHTML = joylar.length
+            ? '<div class="yol-sarlavha">Qayerga ketyapsan?</div>' +
+              joylar.map((n, i) => '<button type="button" class="yol-joy" data-i="' + i + '">' + belgi(n) + ' ' + esc(n) + '</button>').join('') +
+              '<div id="yolXato" class="ulash-xato" role="alert"></div>'
+            : '<div class="yol-sarlavha">Hali joy belgilanmagan</div><p class="yol-izoh">Onangdan xaritada uy va maktabni belgilashini so\'ra — keyin Yo\'ldaman ishlaydi.</p>';
+        box.querySelectorAll('.yol-joy').forEach(b => b.addEventListener('click', () => window.qalqonYolBoshla(joylar[Number(b.dataset.i)])));
+    };
+
+    window.qalqonYolBoshla = async function (joy) {
+        document.querySelectorAll('#yolIchi .yol-joy').forEach(b => b.disabled = true);
+        const j = await server({ type: 'walk_start', zoneName: joy });
+        if (!j || !j.ok) {
+            const x = document.getElementById('yolXato');
+            if (x) x.textContent = (j && j.error) || 'Yoqib bo\'lmadi.';
+            document.querySelectorAll('#yolIchi .yol-joy').forEach(b => b.disabled = false);
+            return;
+        }
+        const t = tgApp();
+        if (t && t.HapticFeedback && t.HapticFeedback.notificationOccurred) t.HapticFeedback.notificationOccurred('success');
+        // Darhol bitta nuqta: ota-ona masofani birinchi daqiqadan ko'rsin.
+        yolOxirgiYuborish = 0;
+        window.qalqonYolOch();
+    };
+
+    window.qalqonYolTugat = async function (yetdim) {
+        await server({ type: 'walk_stop', yetdim: !!yetdim });
+        yolTozala();
+        const box = document.getElementById('yolIchi');
+        if (box) box.innerHTML = '<div class="ulash-tayyor-belgi">' + (yetdim ? '🏁' : '👋') + '</div>' +
+            '<div class="yol-sarlavha markaz">' + (yetdim ? 'Barakalla! Onangga aytdim.' : 'Yo\'ldaman o\'chirildi.') + '</div>';
+    };
+
+    // =====================================================================
+    // 7. OTA-ONA: faol yo'l banneri bosh ekranda
+    // =====================================================================
+    async function yolBanneri() {
+        const bosh = document.getElementById('boshEkran');
+        if (!bosh) return;
+        const j = await server({ type: 'walk_status' }).catch(() => null);
+        let b = document.getElementById('yolBanner');
+        const walks = (j && j.ok && j.walks) || [];
+        if (!walks.length) { if (b) b.remove(); return; }
+        if (!b) {
+            b = document.createElement('div');
+            b.id = 'yolBanner';
+            b.className = 'yol-banner';
+            b.setAttribute('role', 'status');
+            bosh.parentNode.insertBefore(b, bosh);
+        }
+        b.innerHTML = walks.map(w =>
+            '<div class="yol-banner-qator"><span>🚶</span><div><b>' + esc(w.childName) + ' ' + belgi(w.toName) + ' ' + esc(w.toName) + 'ga ketyapti</b>' +
+            '<small>' + (w.distM != null ? esc(masofa(w.distM)) + ' qoldi · ~' + esc(w.etaMin) + ' daqiqa' : 'joylashuv kutilmoqda') + '</small></div></div>').join('');
+    }
+
+    // =====================================================================
+    // 8. BUVI-BUVALAR: taklif va "ko'rish rejimi"
+    // =====================================================================
+    window.qalqonBuviTaklif = async function () {
+        const btn = document.getElementById('buviInviteBtn');
+        if (btn) btn.disabled = true;
+        const d = await server({ type: 'coparent_invite_start', korish: true });
+        if (btn) btn.disabled = false;
+        if (!d || !d.ok) { alert('❌ Havolani olib bo\'lmadi: ' + ((d && d.error) || 'aloqa yo\'q')); return; }
+        const t = tgApp();
+        if (t && t.openTelegramLink) t.openTelegramLink(d.shareUrl);
+        else { try { await navigator.clipboard.writeText(d.deepLink); } catch (e) {} alert('Havola nusxalandi:\n\n' + d.deepLink); }
+    };
+
+    async function korishRejimi() {
+        const j = await server({ type: 'check_role' }).catch(() => null);
+        if (!j || !j.faqatKorish) return;
+        document.body.classList.add('korish-rejimi');
+        const bosh = document.getElementById('boshEkran');
+        if (bosh && !document.getElementById('korishBelgisi')) {
+            const d = document.createElement('div');
+            d.id = 'korishBelgisi';
+            d.className = 'korish-belgisi';
+            d.textContent = '👀 Ko\'rish rejimi — sozlamalar ota-onada';
+            bosh.parentNode.insertBefore(d, bosh);
+        }
+    }
+
     // =====================================================================
     // ISHGA TUSHIRISH
     // =====================================================================
@@ -425,7 +581,14 @@
         if (rol !== 'child') {
             if (ochish === 'ulash') setTimeout(window.qalqonUlashOch, 600);
             if (ochish === 'pro') setTimeout(window.qalqonProOch, 600);
+            if (ochish === 'radar' && typeof switchTab === 'function') setTimeout(() => switchTab('tab-radar'), 600);
             setTimeout(asosiyEkranTaklifi, 2500);
+            setTimeout(korishRejimi, 1200);
+            setTimeout(yolBanneri, 1500);
+            setInterval(() => { if (!document.hidden) yolBanneri(); }, 30000);
+        } else {
+            // Ilova qayta ochilganda yo'l davom etayotgan bo'lsa — joylashuv yuborishni tiklaymiz.
+            setTimeout(() => yolYangila().catch(() => {}), 2000);
         }
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boshla);

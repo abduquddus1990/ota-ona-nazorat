@@ -45,7 +45,7 @@
     <!-- Custom Stitch Styles -->
     <link rel="stylesheet" href="styles.css?v=7.8">
     <link rel="stylesheet" href="splash.css?v=1">
-    <link rel="stylesheet" href="theme-tong.css?v=4">
+    <link rel="stylesheet" href="theme-tong.css?v=5">
     <!-- Tailwind ENG OXIRIDA: CDN versiyasi ham o'z CSS'ini shu yerga qo'shardi
          va styles.css'dan ustun turardi (masalan, .hidden .nav-btn'ni yashiradi).
          Tartib o'zgarsa, yashirin tugmalar ko'rinib qoladi. -->
@@ -410,6 +410,16 @@
 
             <!-- Orqa Fon Suv Belgisi (Watermark) -->
             <div class="absolute -right-8 -bottom-10 w-56 h-56 opacity-15 pointer-events-none bg-center bg-no-repeat bg-contain" style="background-image: url('assets/wolf_pup_hero.webp');"></div>
+        </section>
+
+        <!-- YO'LDAMAN (2026-12-09): farzand o'zi yoqadi, yetib kelganda o'zi
+             o'chadi. imkoniyatlar.js — qalqonYolOch / qalqonYolBoshla. -->
+        <section id="yolKarta" class="yol-karta">
+            <div class="yol-karta-matn">
+                <b>🚶 Yo'ldaman</b>
+                <small>Uyga yoki maktabga ketyapsanmi? Bos — onang yo'lingni ko'rib turadi, yetganingda o'zi o'chadi.</small>
+            </div>
+            <button type="button" class="yol-karta-tugma" onclick="qalqonYolOch()">Boshlash</button>
         </section>
 
         <!-- 📍 BO'LIMOSTI 1: TEZKOR XABARLAR (OTAN-ONAGA 1 SONIYADA) -->
@@ -2449,6 +2459,16 @@
     </div>
 
     <!-- ℹ️ MODAL: DASTUR HAQIDA & ASOSIY MAQSAD (POYLOQCHILIK EMAS — MEHR VA XAVFSIZLIK) -->
+    <!-- YO'LDAMAN (farzand) -->
+    <div id="modal-yol" class="subpage-modal space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+            <button onclick="closeSubpage()" class="text-xs font-bold text-emerald-400">← Orqaga</button>
+            <h2 class="text-xs font-bold text-white">Yo'ldaman</h2>
+            <span class="w-8"></span>
+        </div>
+        <div id="yolIchi" class="space-y-3"></div>
+    </div>
+
     <!-- PRO TARIF (imkoniyatlar.js qalqonProOch) -->
     <div id="modal-pro" class="subpage-modal space-y-4">
         <div class="flex items-center justify-between pb-3 border-b border-slate-800">
@@ -2673,6 +2693,9 @@
             <div id="coParentList" class="space-y-2">
                 <div class="text-[10px] text-slate-500">Yuklanmoqda...</div>
             </div>
+            <button id="buviInviteBtn" onclick="qalqonBuviTaklif()" class="hidden w-full py-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 font-bold text-[11px] hover:bg-amber-500/25 transition">
+                👵 Buvi-buvani qo'shish (faqat ko'radi)
+            </button>
             <button id="coParentInviteBtn" onclick="inviteCoParent()" class="hidden w-full py-2.5 rounded-xl bg-pink-500/15 border border-pink-500/40 text-pink-300 font-bold text-[11px] hover:bg-pink-500/25 transition">
                 👩 Onani qo'shish
             </button>
@@ -3089,7 +3112,7 @@
         }
         var ruOrinbosar = function () {
             if (!ruKerakmi()) return;
-            yukla('i18n_ru.js?v=6').then(function () {
+            yukla('i18n_ru.js?v=7').then(function () {
                 if (window.qalqonApplyRu !== ruOrinbosar) window.qalqonApplyRu();
             }).catch(function (e) { console.error(e); });
         };
@@ -3105,10 +3128,10 @@
         });
     })();
     </script>
-    <script src="app.js?v=12.1"></script>
+    <script src="app.js?v=12.2"></script>
     <!-- Yangi imkoniyatlar (2026-12-09): Pro oynasi, 2 daqiqada ulash, ovozli
          savol, telefon ekraniga belgi. app.js dan KEYIN yuklanadi. -->
-    <script src="imkoniyatlar.js?v=1" defer></script>
+    <script src="imkoniyatlar.js?v=2" defer></script>
     <script src="chat.js?v=2"></script>
     <script src="advice.js?v=1"></script>
 </body>

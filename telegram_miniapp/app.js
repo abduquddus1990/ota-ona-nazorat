@@ -5474,7 +5474,7 @@ async function renderCoParents() {
     otaOnaRoyxati = list;
     const menAsosiy = list.some(p => p.main && p.me);
     box.innerHTML = list.map((p, i) => {
-        const belgi = p.main ? '👨 Oila egasi' : '👩 Qo\'shilgan';
+        const belgi = p.main ? '👨 Oila egasi' : p.korish ? '👵 Faqat ko\'radi' : '👩 Qo\'shilgan';
         const men = p.me ? ' <span class="text-cyan-300">(siz)</span>' : '';
         const olib = (menAsosiy && !p.main && p.id)
             ? '<button onclick="removeCoParent(otaOnaRoyxati[' + i + '].id, otaOnaRoyxati[' + i + '].name)" ' +
@@ -5490,6 +5490,8 @@ async function renderCoParents() {
     }).join('');
 
     if (btn) btn.classList.toggle('hidden', !d.canInvite);
+    const buvi = document.getElementById('buviInviteBtn');
+    if (buvi) buvi.classList.toggle('hidden', !d.canInviteViewer);
 }
 
 /** Onaga yuboriladigan taklif havolasini oladi va Telegramning "ulashish" oynasini ochadi. */

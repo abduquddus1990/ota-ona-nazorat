@@ -40,7 +40,9 @@ function test(row: any, col: string, expr: string): boolean {
   if (e.startsWith("not.")) { neg = true; e = e.slice(4); }
   const i = e.indexOf(".");
   const op = e.slice(0, i);
-  const val = decodeURIComponent(e.slice(i + 1));
+  // "%" (like naqshi) dekodlashda yiqitmasin: qiymat allaqachon dekodlangan bo'lishi mumkin.
+  let val: string;
+  try { val = decodeURIComponent(e.slice(i + 1)); } catch { val = e.slice(i + 1); }
   const rv = row[col];
   let r: boolean;
   switch (op) {
