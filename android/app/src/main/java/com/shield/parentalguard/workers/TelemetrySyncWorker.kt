@@ -9,7 +9,14 @@ import android.location.LocationManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Process
+import android.annotation.SuppressLint
 import androidx.core.content.ContextCompat
+import com.google.android.gms.location.CurrentLocationRequest
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
+import com.google.android.gms.tasks.Tasks
+import java.util.concurrent.TimeUnit
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.shield.parentalguard.ParentalGuardApp
@@ -359,10 +366,32 @@ class TelemetrySyncWorker(
             return cached
         }
 
-        val fresh = requestFreshLocation(lm)
+        // Avval Google Fused (GPS + Wi-Fi + minora birga): bino ichida GPS 25 s
+        // ichida javob bermasa ham, Wi-Fi bo'yicha ±20–60 m tez keladi. Ilgari
+        // faqat GPS so'ralardi va sinfxonada ko'pincha eski nuqta yuborilardi.
+        val fresh = fusedYangiNuqta() ?: requestFreshLocation(lm)
         // Yangisini ololmasak (ichkarida, GPS yo'q) — eskisi hech yo'qdan yaxshi,
         // lekin uning haqiqiy vaqti bilan yuboriladi, "hozir" deb emas.
         return fresh ?: cached
+    }
+
+    /** Google Play xizmatlari orqali bitta yangi nuqta (25 s gacha). Xizmat yo'q bo'lsa — null. */
+    @SuppressLint("MissingPermission")
+    private fun fusedYangiNuqta(): Location? = try {
+        val c = LocationServices.getFusedLocationProviderClient(applicationContext)
+        val req = CurrentLocationRequest.Builder()
+            .setPriority(Priority.PRIORITY_HIGH_ACCURACY)
+            .setDurationMillis(25_000L)
+            .setMaxUpdateAgeMillis(60_000L)
+            .build()
+        val cts = CancellationTokenSource()
+        try {
+            Tasks.await(c.getCurrentLocation(req, cts.token), 27, TimeUnit.SECONDS)
+        } finally {
+            cts.cancel()
+        }
+    } catch (_: Exception) {
+        null
     }
 
     /**

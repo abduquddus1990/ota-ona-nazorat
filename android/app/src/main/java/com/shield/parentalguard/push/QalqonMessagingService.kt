@@ -6,8 +6,14 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import com.shield.parentalguard.ParentalGuardApp
 import com.shield.parentalguard.R
+import com.shield.parentalguard.location.JoylashuvKuzatuvchi
 import com.shield.parentalguard.ui.AppWebActivity
+import com.shield.parentalguard.workers.TelemetrySyncWorker
 
 /**
  * Push xabarlarini qabul qiladi.
@@ -23,6 +29,29 @@ class QalqonMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
+        // JIM BUYRUQLAR (bildirishnomasiz, faqat farzand telefoniga, 2026-12-09).
+        // Ilgari bu yerda matnsiz xabar shunchaki tashlab yuborilardi.
+        when (message.data["tur"]) {
+            // "Yo'ldaman" yoqildi/o'chdi: joylashuv tezligini o'zgartiramiz.
+            "tezkor" -> {
+                val gacha = message.data["gacha"].orEmpty()
+                val ms = try {
+                    if (gacha.isBlank()) 0L else java.time.Instant.parse(gacha).toEpochMilli()
+                } catch (_: Exception) { 0L }
+                JoylashuvKuzatuvchi.tezkorniBelgila(this, ms)
+                // Xizmat ishlayotgan bo'lsa — rejimni yangilaydi; to'xtagan bo'lsa — yoqadi.
+                try { ParentalGuardApp.startMonitoring(this) } catch (_: Exception) {}
+                JoylashuvKuzatuvchi.boshla(this)
+                return
+            }
+            // Ota-ona "Hozir qayerda?" bosdi: 15 daqiqani kutmay, hoziroq yangi nuqta.
+            "joy" -> {
+                val ish = OneTimeWorkRequestBuilder<TelemetrySyncWorker>().build()
+                WorkManager.getInstance(this).enqueueUniqueWork("JoyHozir", ExistingWorkPolicy.REPLACE, ish)
+                return
+            }
+        }
+
         val title = message.notification?.title ?: message.data["title"] ?: "Qalqon AI"
         val body = message.notification?.body ?: message.data["body"] ?: return
         QalqonPush.createChannel(this)
@@ -40,6 +69,13 @@ class QalqonMessagingService : FirebaseMessagingService() {
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            // Smart soat (Wear OS, Galaxy Watch) telefon bildirishnomalarini
+            // o'zi ko'rsatadi; SOS esa "signal" toifasida — soat ham tebranadi.
+            .setCategory(
+                if (title.contains("SOS", ignoreCase = true) || body.contains("SOS", ignoreCase = true))
+                    NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_MESSAGE
+            )
+            .extend(NotificationCompat.WearableExtender())
             .setAutoCancel(true)
             .setContentIntent(pi)
             .build()

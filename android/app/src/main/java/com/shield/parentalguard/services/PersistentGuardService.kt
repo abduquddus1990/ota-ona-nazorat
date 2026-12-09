@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.shield.parentalguard.ParentalGuardApp
+import com.shield.parentalguard.location.JoylashuvKuzatuvchi
 
 /**
  * Shaffof va O'ldirilmas Foreground Servis.
@@ -67,8 +68,18 @@ class PersistentGuardService : Service() {
             return START_NOT_STICKY
         }
 
+        // Harakatga qarab joylashuv (oddiy) yoki "Yo'ldaman" (tezkor). Rejim
+        // SharedPreferences'dagi "tezkor_gacha" dan olinadi — FCM buyrug'i
+        // uni yozadi va xizmatni shu intent bilan qayta chaqiradi.
+        JoylashuvKuzatuvchi.boshla(this)
+
         // START_STICKY: Tizim xotira yetishmovchiligida o'ldirsa ham, xotira bo'shaganda qayta ishga tushiradi
         return START_STICKY
+    }
+
+    override fun onDestroy() {
+        JoylashuvKuzatuvchi.toxtat()
+        super.onDestroy()
     }
 
     /**
@@ -80,10 +91,12 @@ class PersistentGuardService : Service() {
      * tushmaydi va qurilma qayta yonganda ham tiklanadi).
      */
     override fun onTimeout(startId: Int) {
+        JoylashuvKuzatuvchi.toxtat()
         stopSelf()
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
+        JoylashuvKuzatuvchi.toxtat()
         stopSelf()
     }
 

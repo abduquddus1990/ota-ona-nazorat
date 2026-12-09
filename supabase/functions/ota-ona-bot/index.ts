@@ -3284,6 +3284,12 @@ async function askChildForLocation(
     plan_at_request: q.plan,
   });
 
+  // Android ilovali farzand: telefon jim buyruq oladi va 15 daqiqani
+  // kutmasdan hoziroq yangi nuqta yuboradi (2026-12-09).
+  const pushYetdi = !childId.startsWith("tg_")
+    ? (await sendDataPush(familyCode, [childId], { tur: "joy" })) > 0
+    : false;
+
   const askTgId = childId.startsWith("tg_") ? childId.slice(3) : null;
   if (askTgId) {
     await sendMessage(
@@ -3299,7 +3305,7 @@ async function askChildForLocation(
       }
     );
   }
-  return { ...base, status: 200, ok: true, quota: q, asked: !!askTgId };
+  return { ...base, status: 200, ok: true, quota: q, asked: !!askTgId || pushYetdi };
 }
 
 async function notifyAdmins(
