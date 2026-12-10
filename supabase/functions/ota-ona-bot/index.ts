@@ -1734,62 +1734,60 @@ async function evaluateLocationQuota(
   upgradeRequired: boolean;
   resetInHours: number;
 }> {
+  // 2026-12-10, egasi qarori: "Hozir qayerda?" HAMMA uchun cheklovsiz va
+  // bepul (Telegram xabari va FCM tekin; server chaqiruvi Supabase'ning
+  // bepul chegarasiga sig'adi). Kunlik son yo'q — faqat SPAMGA qarshi
+  // oraliq: bitta farzandga 2 daqiqada bir marta. Sababi pul emas: har
+  // so'rov farzandga Telegram xabari / telefoniga buyruq yuboradi, ketma-ket
+  // bosish bolani bezovta qiladi va batareyani yeydi.
   const plan = await getPlan(familyCode);
 
-  if (plan === "pro") {
+  // Bepul tarifdagi farzandlar soni cheklovi (1 ta) o'zgarmadi — bu
+  // so'rovlar soni emas, kuzatiladigan farzandlar soni haqida.
+  if (plan !== "pro") {
+    const slot = await freeSlotChildId(familyCode);
+    if (slot && childId !== slot) {
+      return {
+        allowed: false,
+        plan,
+        reason:
+          "Bepul tarifda faqat " + FREE_CHILD_LIMIT +
+          " ta farzand joylashuvini kuzatish mumkin. Ikkinchi farzand uchun Pro kerak.",
+        remaining: 0,
+        upgradeRequired: true,
+        resetInHours: 0,
+      };
+    }
+  }
+
+  const oxirgi = await oxirgiJoySorovi(familyCode, childId);
+  if (oxirgi && Date.now() - oxirgi < SORASH_ORALIGI_MS) {
+    const soniya = Math.ceil((SORASH_ORALIGI_MS - (Date.now() - oxirgi)) / 1000);
     return {
-      allowed: true,
+      allowed: false,
       plan,
-      reason: "Pro tarif - cheklovsiz",
+      reason: `Hozirgina so'raldi — javob kelishini kuting. Yana ${soniya} soniyadan keyin so'rash mumkin.`,
       remaining: -1,
       upgradeRequired: false,
       resetInHours: 0,
     };
   }
+  return { allowed: true, plan, reason: "Cheklovsiz", remaining: -1, upgradeRequired: false, resetInHours: 0 };
+}
 
-  // Bepul tarif: avval qaysi farzand ekanligini tekshiramiz.
-  const slot = await freeSlotChildId(familyCode);
-  if (slot && childId !== slot) {
-    return {
-      allowed: false,
-      plan,
-      reason:
-        "Bepul tarifda faqat " +
-        FREE_CHILD_LIMIT +
-        " ta farzand joylashuvini kuzatish mumkin. Ikkinchi farzand uchun Pro kerak.",
-      remaining: 0,
-      upgradeRequired: true,
-      resetInHours: 0,
-    };
-  }
+const SORASH_ORALIGI_MS = 2 * 60 * 1000;
 
-  const used = await locationRequestsInWindow(familyCode, childId);
-  const remaining = Math.max(0, FREE_LOCATION_REQUESTS - used);
-
-  if (remaining <= 0) {
-    return {
-      allowed: false,
-      plan,
-      reason:
-        "Bepul tarifda " +
-        FREE_WINDOW_HOURS +
-        " soatda " +
-        FREE_LOCATION_REQUESTS +
-        " marta so'rash mumkin. Keyingi so'rov uchun Pro kerak.",
-      remaining: 0,
-      upgradeRequired: true,
-      resetInHours: FREE_WINDOW_HOURS,
-    };
-  }
-
-  return {
-    allowed: true,
-    plan,
-    reason: "Bepul tarif",
-    remaining,
-    upgradeRequired: false,
-    resetInHours: FREE_WINDOW_HOURS,
-  };
+async function oxirgiJoySorovi(familyCode: string, childId: string): Promise<number | null> {
+  if (!db) return null;
+  const { data } = await db
+    .from("location_requests")
+    .select("created_at")
+    .eq("family_code", familyCode)
+    .eq("child_id", childId)
+    .order("created_at", { ascending: false })
+    .limit(1);
+  const t = data && data[0] ? Date.parse(data[0].created_at) : NaN;
+  return Number.isFinite(t) ? t : null;
 }
 
 // ============================================================================
@@ -9666,7 +9664,8 @@ async function handleRequest(req: Request): Promise<Response> {
           freeRequestsPerWindow: FREE_LOCATION_REQUESTS,
           windowHours: FREE_WINDOW_HOURS,
           freeSlotChildId: slot,
-          remaining: plan === "pro" ? -1 : Math.max(0, FREE_LOCATION_REQUESTS - used),
+          // 2026-12-10: "Hozir qayerda?" hamma uchun cheklovsiz.
+          remaining: -1,
           // Hamma uchun bepul Pro davri: panel "1-aprelgacha bepul" deydi.
           bepulDavrTugashi: bepulDavrTugashi(),
         }),

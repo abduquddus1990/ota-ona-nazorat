@@ -583,6 +583,20 @@ await hook({ widget_query: { id: "wq2", from: { id: 4242, first_name: "Begona" }
 wa = TG.slice(t0).find((m) => m.method === "answerWidgetQuery");
 check(wa?.widget_query_id === "wq2" && !wa?.data, "46b. begonaga bo'sh javob", wa);
 
+
+// 47. "Hozir qayerda?" — kunlik cheklov yo'q, faqat 2 daqiqalik oraliq (bepul tarifda ham).
+DB.location_requests = [];
+const sorov = () => api({ type: "request_location", childId: "tg_3001", initData: initData1001 });
+const initData1001 = await initData(1001);
+const s1 = await sorov();
+const s2 = await sorov();
+DB.location_requests.forEach((r: any) => { r.created_at = new Date(Date.now() - 3 * 60000).toISOString(); });
+const s3 = await sorov();
+DB.location_requests.forEach((r: any) => { r.created_at = new Date(Date.now() - 3 * 60000).toISOString(); });
+const s4 = await sorov();
+check(s1.status === 200 && s2.status !== 200 && !s2.upgradeRequired && s3.status === 200 && s4.status === 200,
+  "47. bepul tarifda ham 3-4-so'rov ruxsat, ketma-ket bosish — 2 daqiqa kutish", { s1: s1.status, s2: [s2.status, s2.error || s2.reason], s3: s3.status, s4: s4.status });
+
 const fail = results.filter(([ok]) => !ok).length;
 console.log(`\n${results.length - fail}/${results.length} o'tdi`);
 Deno.exit(fail ? 1 : 0);

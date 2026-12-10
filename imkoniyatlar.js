@@ -48,7 +48,7 @@
     // =====================================================================
     const PRO_QATORLAR = [
         ['Farzandlar', '1', '4 tagacha'],
-        ['"Hozir qayerda?" so\'rovi', 'kuniga 2', 'cheklovsiz'],
+        ['"Hozir qayerda?" so\'rovi', 'cheklovsiz', 'cheklovsiz'],
         ['"Yo\'ldaman" — jonli yo\'l', '—', '✓'],
         ['"Hali qaytmadi" ogohlantirishi', '—', '✓'],
         ['Joylashuv tarixi', 'bugun', '30 kun'],
