@@ -14,9 +14,9 @@ from fontTools.ttLib import TTFont
 from fontTools import subset
 
 NOMLAR = sorted("""
-apps arrow_back auto_awesome battery_charging_full chat child_care distance
+android apps arrow_back auto_awesome battery_charging_full chat child_care distance
 family_restroom home location_on map menu_book military_tech notifications
-person psychology school settings shield shield_person smart_toy
+person psychology school settings shield shield_person smart_toy smartphone
 stadia_controller timer verified_user
 """.split())
 
