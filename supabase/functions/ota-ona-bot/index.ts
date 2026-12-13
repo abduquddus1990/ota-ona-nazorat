@@ -529,6 +529,12 @@ const KORUVCHI_RUXSAT = new Set([
   "push_register", "push_unregister", "web_logout",
 ]);
 const korishKesh = new Map<number, { v: boolean; t: number }>();
+// Botning o'zida ham xuddi shu qoida: tugmalar ruxsat ro'yxati bo'yicha,
+// oila sozlamasini o'zgartiradigan buyruqlar yopiq. Aks holda Mini App'dagi
+// cheklovni xabardagi "Tasdiqlayman" tugmasi yoki /xulosa aylanib o'tardi.
+const KORUVCHI_TUGMA = /^(action_(vidjet|yordam|where|app_code|reels|feedback|lang)$|set_lang_|askloc_|applogin_|admin_)/;
+const KORUVCHI_YOPIQ_BUYRUQ = /^\/(xulosa|farzand|telefon)/;
+const KORUVCHI_RAD = "👀 Sizda <b>ko'rish rejimi</b> — bu amalni faqat ota-ona bajara oladi.";
 async function faqatKorishmi(telegramId: number): Promise<boolean> {
   if (!db || !telegramId) return false;
   const k = korishKesh.get(telegramId);
@@ -2487,8 +2493,9 @@ async function familyParentIds(familyCode: string): Promise<number[]> {
   const [{ data: reg }, { data: qoshimcha }] = await Promise.all([
     db.from("parent_registrations").select("parent_telegram_id")
       .eq("family_code", familyCode).limit(1),
+    // 3 ota-ona + 4 buvi-buva: 5 bilan cheklansa, kimdir SOS'siz qolardi.
     db.from("family_parents").select("telegram_id")
-      .eq("family_code", familyCode).limit(5),
+      .eq("family_code", familyCode).limit(10),
   ]);
   const ids: number[] = [];
   const asosiy = Number(reg && reg[0] && reg[0].parent_telegram_id);
@@ -4680,7 +4687,7 @@ async function handleBallCallback(
 ): Promise<boolean> {
   const tellParent = async (text: string) => {
     if (opts.collect) opts.collect.push(text);
-    else await tellParent(text);
+    else await sendMessage(chatId, text);
   };
   if (data.startsWith("pex_")) {
     await tellParent("ℹ️ Ballarni Pro'ga almashtirish olib tashlandi — endi ballar Ball do'konida sarflanadi.");
@@ -4899,6 +4906,7 @@ async function handleCoParentJoin(chatId: number, code: string, firstName: strin
       .eq("code", code);
   }
   familyCodeMiss.delete(chatId);
+  korishKesh.delete(chatId); // eski "cheklovsiz" javob 60 s saqlanib qolmasin
 
   if (korishRejimi) {
     await sendMessage(
@@ -9597,8 +9605,8 @@ async function handleRequest(req: Request): Promise<Response> {
 
     // 0.0i Ota-ona farzandning joylashuvini so'raydi.
     //
-    // Kvota shu yerda tekshiriladi: bepul tarifda 1 ta farzand va 48 soatda
-    // 2 ta so'rov. Tekshiruv mijozda emas, serverda - aks holda Mini App
+    // Shu yerda tekshiriladi: bepul tarifda 1 ta farzand va (hamma uchun)
+    // ikki so'rov orasida 2 daqiqa. Tekshiruv mijozda emas, serverda - aks holda Mini App
     // kodini o'zgartirgan odam limitni aylanib o'tardi.
     if (payload.type === "request_location") {
       const familyCode = actor!.familyCode;
@@ -12012,6 +12020,11 @@ async function handleRequest(req: Request): Promise<Response> {
 
       await answerCallbackQuery(cb.id);
 
+      if (!KORUVCHI_TUGMA.test(data) && (await faqatKorishmi(chatId))) {
+        await sendMessage(chatId, KORUVCHI_RAD);
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+
       if (data === "action_vidjet") {
         if (isApproved) await vidjetYubor(chatId, cb.from, lang);
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
@@ -12242,12 +12255,9 @@ async function handleRequest(req: Request): Promise<Response> {
         if (r.ok && r.live) {
           javob = "🟢 <b>Jonli joylashuv yoqilgan</b> — farzandingiz joyi o'zi yangilanib turibdi. Bezovta qilmadim.";
         } else if (r.ok && r.asked) {
-          const qoldi = r.quota && r.quota.plan !== "pro"
-            ? `\n\n<i>Bepul tarifda ${FREE_WINDOW_HOURS} soatda yana ${Math.max(0, r.quota.remaining - 1)} ta so'rov qoldi.</i>`
-            : "";
           javob =
             "📨 <b>Farzandingizga so'rov yuborildi.</b>\n\n" +
-            "U tugmani bosishi bilan joylashuvi va vaqti shu yerga keladi." + qoldi;
+            "U tugmani bosishi bilan joylashuvi va vaqti shu yerga keladi.";
         } else if (r.ok) {
           javob = "ℹ️ Bu farzand Telegram orqali emas, ilova orqali ulangan — joylashuvi ilovadan o'zi keladi.";
         } else if (r.status === 402) {
@@ -12322,6 +12332,12 @@ async function handleRequest(req: Request): Promise<Response> {
           `🆔 <b>Sizning Telegram ID'ingiz:</b> <code>${tgEsc(msg.from.id)}</code>\n\n` +
             (isAdmin ? "✅ Siz administrator sifatida tanilgansiz." : "Siz administrator ro'yxatida emassiz.")
         );
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+
+      // msg.contact — oilani tiklash raqamini almashtiradi, u ham yopiq.
+      if ((msg.contact || KORUVCHI_YOPIQ_BUYRUQ.test(text)) && (await faqatKorishmi(chatId))) {
+        await sendMessage(chatId, KORUVCHI_RAD);
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }
 

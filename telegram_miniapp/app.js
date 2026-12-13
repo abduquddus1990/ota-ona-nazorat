@@ -1182,8 +1182,9 @@ async function syncFamilyFromServer() {
 function renderQuotaBadge(remaining, plan) {
     const el = document.getElementById('locationQuotaBadge');
     if (!el) return;
-    if (plan === 'pro') {
-        el.textContent = 'Pro - cheklovsiz';
+    // remaining < 0 — cheklovsiz (2026-12-10 dan bepul tarifda ham).
+    if (plan === 'pro' || remaining < 0) {
+        el.textContent = plan === 'pro' ? 'Pro - cheklovsiz' : 'Cheklovsiz';
         el.className = 'text-[10px] font-bold text-amber-300';
         return;
     }

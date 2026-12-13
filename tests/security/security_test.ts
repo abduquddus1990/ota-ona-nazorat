@@ -597,6 +597,38 @@ const s4 = await sorov();
 check(s1.status === 200 && s2.status !== 200 && !s2.upgradeRequired && s3.status === 200 && s4.status === 200,
   "47. bepul tarifda ham 3-4-so'rov ruxsat, ketma-ket bosish — 2 daqiqa kutish", { s1: s1.status, s2: [s2.status, s2.error || s2.reason], s3: s3.status, s4: s4.status });
 
+// 48. Buvi-buva botda ham faqat ko'radi (Mini App cheklovini tugma/buyruq aylanib o'tmasin).
+const uyVazifasi = (id: string) => ({ id, family_code: fam1, child_id: "tg_3001", subject: "Matematika", status: "pending", created_at: new Date().toISOString() });
+DB.homework_items = (DB.homework_items || []).concat([uyVazifasi("hw-48"), uyVazifasi("hw-49")]);
+const hwHolati = (id: string) => DB.homework_items.find((h: any) => h.id === id).status;
+t0 = TG.length;
+await press(1003, "hw_ok_hw-48");
+check(hwHolati("hw-48") === "pending" && tgSince(t0).some((m) => m.chat_id === 1003 && /ko'rish rejimi/.test(m.text || "")),
+  "48. buvi uy vazifasini bot tugmasidan tasdiqlay olmaydi", { h: hwHolati("hw-48"), x: tgSince(t0).map((m) => m.text) });
+const reg1 = () => DB.parent_registrations.find((p: any) => p.family_code === fam1);
+reg1().parent_phone = "+998900000001";
+reg1().digest_enabled = true;
+await hook({ message: { message_id: upd, chat: { id: 1003, type: "private" }, from: { id: 1003, first_name: "Buvi" }, contact: { user_id: 1003, phone_number: "+998911111111" } } });
+check(reg1().parent_phone === "+998900000001", "48b. buvi oilaning tiklash raqamini almashtira olmaydi", reg1().parent_phone);
+await say(1003, "/xulosa");
+check(reg1().digest_enabled === true, "48c. buvi kunlik xulosani o'chira olmaydi");
+t0 = TG.length;
+await press(1003, "action_where");
+check(tgSince(t0).some((m) => m.chat_id === 1003 && !/ko'rish rejimi/.test(m.text || "")), "48d. buvi 'qayerda?' ni ko'radi", tgSince(t0).map((m) => m.text));
+
+// 49. Ota-ona tasdig'i: javob xabari keladi (ilgari tellParent o'zini cheksiz chaqirardi).
+t0 = TG.length;
+await press(1001, "hw_no_hw-49");
+check(hwHolati("hw-49") === "rejected" && tgSince(t0).some((m) => m.chat_id === 1001 && /tasdiqlanmadi/.test(m.text || "")),
+  "49. ota-onaga tasdiq javobi keladi", { h: hwHolati("hw-49"), x: tgSince(t0).map((m) => [m.chat_id, m.text]) });
+
+// 50. 3 ota-ona + 4 buvi-buva: xabar hammaga yetadi.
+for (let i = 0; i < 5; i++) DB.family_parents.push({ telegram_id: 1010 + i, family_code: fam1, name: "A" + i, role: "viewer", faqat_korish: true, created_at: new Date().toISOString() });
+t0 = TG.length;
+await api({ type: "walk_start", zoneName: "Uy", initData: await initData(3001) });
+const olganlar = new Set(tgSince(t0).filter((m) => /yo'lga chiqdi/.test(m.text || "")).map((m) => m.chat_id));
+check(olganlar.size === 8, "50. xabar oilaning barcha a'zolariga yetadi", [...olganlar]);
+
 const fail = results.filter(([ok]) => !ok).length;
 console.log(`\n${results.length - fail}/${results.length} o'tdi`);
 Deno.exit(fail ? 1 : 0);
