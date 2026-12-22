@@ -221,7 +221,7 @@ const RU_DICT = {
  "Bundan keyin farzandingiz botdagi o'z panelini har ochganda joylashuvi avtomatik saqlanadi.": "Теперь при каждом открытии панели в боте местоположение ребёнка будет сохраняться автоматически.",
  "Buni shunday tushuntiring: \"Men seni tekshirmayapman. Men xavotir olmasligim uchun qilyapman — shunda senga ko'proq erkinlik bera olaman.\"": "Объясните так: «Я тебя не проверяю. Я делаю это, чтобы не волноваться, — тогда я смогу дать тебе больше свободы».",
  "Chaqirgan oilangiz qo'shilsa — ikkalangizga ham bepul Pro": "Если приглашённая семья присоединится — обеим бесплатный Pro",
- "Chaqirgan oilangiz qo'shilsa — ikkalangizga ham {n} kun Pro": "Если приглашённая семья присоединится — обеим {n} дней Pro",
+ "Chaqirgan oilangiz farzandini ulasa — ikkalangizga ham {n} kun Pro": "Если приглашённая семья подключит ребёнка — обеим {n} дней Pro",
  "Charchadim": "Устал",
  "Chet tili": "Иностранный язык",
  "Chet tili (Ingliz tili)": "Иностранный язык (английский)",

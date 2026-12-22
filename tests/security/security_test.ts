@@ -629,6 +629,151 @@ await api({ type: "walk_start", zoneName: "Uy", initData: await initData(3001) }
 const olganlar = new Set(tgSince(t0).filter((m) => /yo'lga chiqdi/.test(m.text || "")).map((m) => m.chat_id));
 check(olganlar.size === 8, "50. xabar oilaning barcha a'zolariga yetadi", [...olganlar]);
 
+// ============================================================================
+// 51-60. 5-PENTEST (2026-12-22): AI xarajati, bir martalik kod, to'liq
+// o'chirish, spam va taklif mukofoti.
+// ============================================================================
+{
+  const sha = async (t: string) => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t))));
+  const qurilma = async (tok: string, fam: string, child: string) =>
+    (DB.device_tokens ||= []).push({ id: crypto.randomUUID(), token_hash: await sha(tok), family_code: fam, child_id: child, is_active: true });
+  const kop = (n: number, f: () => Promise<any>) => Promise.all(Array.from({ length: n }, f));
+  Deno.env.set("GEMINI_API_KEY", "test-kalit");
+  Deno.env.set("BEPUL_DAVR_TUGASHI", "2000-01-01");
+  let gemini = 0;
+  let oxirgiSorov: any = null;
+  let kechikish = 0;
+  const f51 = globalThis.fetch;
+  globalThis.fetch = (async (input: any, init: any = {}) => {
+    const href = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (href.includes("generativelanguage.googleapis.com")) {
+      gemini++;
+      oxirgiSorov = JSON.parse(String(init.body || "{}"));
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "Javob" }] }, finishReason: "STOP" }] }), { status: 200 });
+    }
+    // Haqiqiy bazadagi kabi tarmoq kechikishi: usiz poyga holatlari ko'rinmaydi.
+    if (kechikish && href.startsWith(SUPA)) await new Promise((res) => setTimeout(res, kechikish));
+    return f51(input, init);
+  }) as typeof fetch;
+  const savol = (kim: any, qosh: any = {}) => api({ type: "ai_tutor_chat", message: "2+2?", ...kim, ...qosh });
+
+  // 51. AI chegarasi HAMMA uchun: Telegram ID'si yo'q farzand telefoni va Google ota-onasi.
+  const tokA = "a51".padEnd(64, "0");
+  await qurilma(tokA, fam1, "android_" + fam1 + "_A32");
+  gemini = 0;
+  for (let i = 0; i < 25; i++) r = await savol({ deviceToken: tokA });
+  check(gemini === 20 && r.status === 429, "51. faqat ilovadagi farzand: kunlik 20 ta AI savoldan keyin to'xtaydi", { gemini, st: r.status });
+  r = await api({ type: "ai_quota", deviceToken: tokA });
+  check(r.used === 20 && r.remaining === 0, "51b. ai_quota ilovadagi farzandga ham haqiqiy sonni aytadi", r);
+  const sesG = "b51".padEnd(64, "0");
+  DB.parent_registrations.push({ family_code: "777001", google_sub: "g1", parent_telegram_id: null, status: "approved" });
+  DB.web_sessions = (DB.web_sessions || []).concat([{ id: crypto.randomUUID(), token_hash: await sha(sesG), family_code: "777001", telegram_id: null, revoked_at: null, expires_at: future() }]);
+  gemini = 0;
+  for (let i = 0; i < 25; i++) r = await savol({ sessionToken: sesG }, { audience: "parent" });
+  check(gemini === 20 && r.status === 429, "51c. faqat Google bilan kirgan ota-ona: chegara ishlaydi", { gemini, st: r.status });
+
+  // 52. Bir vaqtda yuborilgan so'rovlar chegarani aylanib o'tmaydi.
+  DB.ai_chat_messages = [];
+  gemini = 0;
+  const idP = await initData(3001);
+  kechikish = 15;
+  await kop(80, () => savol({ initData: idP }));
+  kechikish = 0;
+  check(gemini > 0 && gemini <= 40, "52. 80 ta PARALLEL savol: AI chaqiruvi chegaradan oshmaydi", { gemini });
+
+  // 53. Butun loyiha bo'yicha kunlik to'siq.
+  const tokB = "c51".padEnd(64, "0");
+  await qurilma(tokB, fam1, "android_" + fam1 + "_B");
+  Deno.env.set("AI_KUNLIK_JAMI", "1");
+  gemini = 0;
+  r = await savol({ deviceToken: tokB });
+  check(gemini === 0 && r.status === 503, "53. umumiy kunlik chegara tugasa — pullik chaqiruv yo'q", { gemini, r });
+  Deno.env.delete("AI_KUNLIK_JAMI");
+
+  // 54. Farzand "audience: parent" deb, bolalar qoidalarini aylanib o'tolmaydi.
+  await savol({ deviceToken: tokB }, { audience: "parent" });
+  const tizim = oxirgiSorov?.systemInstruction?.parts?.[0]?.text || "";
+  check(/o'quvchisining do'stona/.test(tizim), "54. rolni server aniqlaydi, mijoz emas", tizim.slice(0, 80));
+
+  // 55. Viktorina va haftalik hisobot ham pullik — ularda ham chegara.
+  gemini = 0;
+  for (let i = 0; i < 15; i++) r = await api({ type: "quiz_create", category: "maktab", grade: 6, initData: await initData(2001) });
+  check(gemini <= 10 && r.ok && r.questions.length >= 5, "55. viktorina: AI 10 tagacha, keyin zaxira savollar bilan davom etadi", { gemini, ok: r.ok, soni: r.questions?.length });
+  gemini = 0;
+  for (let i = 0; i < 8; i++) r = await api({ type: "weekly_report", childId: "tg_3001", initData: await initData(1001) });
+  check(gemini <= 3 && r.ok && !!r.report, "55b. haftalik hisobot qayta ochilganda AI qayta chaqirilmaydi", { gemini, ok: r.ok });
+
+  // 56. Taklif kodi chindan bir martalik (bir vaqtda ikki kishi).
+  (DB.child_invites ||= []).push({ code: "RACE2222", family_code: fam2, child_name: "Ali", used_at: null, expires_at: future() });
+  kechikish = 15;
+  const ikki = await Promise.all([5601, 5602].map(async (id) => api({ type: "redeem_child_invite", code: "RACE2222", initData: await initData(id) })));
+  kechikish = 0;
+  check(ikki.filter((x) => x.ok).length === 1, "56. bitta taklif kodi bilan ikki kishi ulana olmaydi", ikki);
+
+  // 57. O'chirish to'liq: yo'l tarixi, ogohlantirish, qurilma holati, push.
+  const iz = (fam: string, child: string) => {
+    (DB.walk_sessions ||= []).push({ id: crypto.randomUUID(), family_code: fam, child_id: child, ended_at: new Date().toISOString() });
+    (DB.late_alerts ||= []).push({ family_code: fam, child_id: child });
+    (DB.device_health ||= []).push({ family_code: fam, child_id: child });
+    (DB.push_tokens ||= []).push({ id: crypto.randomUUID(), family_code: fam, subject_id: child, token: "t" + child });
+  };
+  const qoldiq = (child: string) => ["walk_sessions", "late_alerts", "device_health"].filter((t) => (DB[t] || []).some((x: any) => x.child_id === child))
+    .concat((DB.push_tokens || []).some((x: any) => x.subject_id === child) ? ["push_tokens"] : []);
+  DB.child_pairings.push({ family_code: fam2, child_id: "tg_5701", child_name: "Lola", is_active: true }, { family_code: fam2, child_id: "tg_5702", child_name: "Vali", is_active: true });
+  iz(fam2, "tg_5701"); iz(fam2, "tg_5702");
+  r = await api({ type: "leave_family", initData: await initData(5701) });
+  check(r.ok && qoldiq("tg_5701").length === 0, "57. farzand chiqqanda hech qanday izi qolmaydi", qoldiq("tg_5701"));
+  r = await api({ type: "delete_account", confirm: true, initData: await initData(2001) });
+  check(r.ok && qoldiq("tg_5702").length === 0, "57b. hisob o'chirilganda hech qanday iz qolmaydi", qoldiq("tg_5702"));
+
+  // 58. Begona hisob adminni xabar bilan ko'mib tashlay olmaydi; rasm ombori ham to'lmaydi.
+  t0 = TG.length;
+  for (let i = 0; i < 25; i++) await api({ type: "child_paired_event", childName: "spam" + i, familyCode: "1", initData: await initData(5801) });
+  check(tgSince(t0).length <= 10, "58. adminga spam: soatiga 10 tadan oshmaydi", tgSince(t0).length);
+  const png = "data:image/png;base64,iVBORw0KGgo=";
+  const rasm = [];
+  for (let i = 0; i < 15; i++) rasm.push((await api({ type: "story_card_upload", image: png, initData: await initData(5802) })).status);
+  check(rasm.filter((s) => s === 200).length <= 10 && rasm.includes(429), "58b. ochiq rasm omboriga cheksiz yuklab bo'lmaydi", rasm.join());
+  let ochildi = 0;
+  for (let i = 0; i < 80; i++) if ((await api({ type: "app_login_start", deviceLabel: "x" }, "203.0.113.9")).ok) ochildi++;
+  check(ochildi === 60, "58c. kirish so'rovlari jadvalini to'ldirib bo'lmaydi", ochildi);
+
+  // 59. Farzand xabari ichidagi HTML ota-onaga havola bo'lib bormaydi.
+  t0 = TG.length;
+  await api({ type: "child_daily_note", mood: "good", note: '<a href="https://soxta.uz">Sovg\'a</a>', initData: await initData(3001) });
+  check(tgSince(t0).some((m) => /&lt;a href/.test(m.text || "")) && !tgSince(t0).some((m) => /<a href="https:\/\/soxta/.test(m.text || "")),
+    "59. 'Bugun men' xabarida soxta havola yasab bo'lmaydi", tgSince(t0).map((m) => m.text));
+
+  // 60. Taklif mukofoti: ro'yxatdan o'tganda emas, farzand haqiqatan ulanganda, bir marta.
+  const oila = (id: number) => DB.parent_registrations.find((p: any) => p.parent_telegram_id === id);
+  oila(1001).plan_expires_at = null;
+  r = await api({ type: "parent_registration_request", familyName: "Yangi", parentName: "Y", ref: fam1, initData: await initData(6001) });
+  check(oila(6001)?.status === "approved" && !oila(6001).referral_rewarded_at && !oila(1001).plan_expires_at,
+    "60. soxta ro'yxat uchun mukofot yo'q", { y: oila(6001), t: oila(1001) });
+  check(r.approved === true, "60a. yangi oila darhol tasdiqlangani mijozga aytiladi", r);
+  Deno.env.set("BEPUL_DAVR_TUGASHI", new Date(Date.now() + 100 * 86400000).toISOString());
+  const taklif = async (bola: number, kod: string) => {
+    DB.child_invites.push({ code: kod, family_code: oila(6001).family_code, child_name: "B", used_at: null, expires_at: future() });
+    return api({ type: "redeem_child_invite", code: kod, initData: await initData(bola) });
+  };
+  r = await taklif(6002, "REFA2222");
+  const kunlar = (id: number) => Math.round((Date.parse(oila(id).plan_expires_at) - Date.now()) / 86400000);
+  check(r.ok && kunlar(1001) === 114 && kunlar(6001) === 114, "60b. farzand ulangach ikkala oilaga +14 kun (bepul davr ustiga)", { a: oila(1001).plan_expires_at, b: oila(6001).plan_expires_at });
+  await taklif(6003, "REFB2222");
+  check(kunlar(1001) === 114, "60c. ikkinchi farzand uchun mukofot takrorlanmaydi", kunlar(1001));
+
+  // 61. Admin voronkasi: faqat admin, faqat sonlar.
+  t0 = TG.length;
+  await say(9999, "/voronka");
+  await say(1001, "/voronka");
+  const vor = tgSince(t0).filter((m) => /VORONKA/.test(m.text || ""));
+  check(vor.length === 1 && vor[0].chat_id === 9999 && !/Madina/.test(vor[0].text), "61. /voronka faqat adminga, ismlarsiz", vor);
+
+  Deno.env.set("BEPUL_DAVR_TUGASHI", "2000-01-01");
+  Deno.env.delete("GEMINI_API_KEY");
+  globalThis.fetch = f51;
+}
+
 const fail = results.filter(([ok]) => !ok).length;
 console.log(`\n${results.length - fail}/${results.length} o'tdi`);
 Deno.exit(fail ? 1 : 0);

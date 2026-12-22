@@ -5155,7 +5155,7 @@ async function renderReferral() {
         if (sub) {
             sub.textContent = isChild
                 ? `Do'sting qo'shilsa — oilangga ${d.bonusDays} kun bepul Pro`
-                : `Chaqirgan oilangiz qo'shilsa — ikkalangizga ham ${d.bonusDays} kun Pro`;
+                : `Chaqirgan oilangiz farzandini ulasa — ikkalangizga ham ${d.bonusDays} kun Pro`;
         }
         if (stats) {
             // "Kutilmoqda" ni ham ko'rsatamiz: odam havolani yuborgan-u,
@@ -5163,7 +5163,7 @@ async function renderReferral() {
             // tuyulmasligi kerak.
             const parts = [];
             parts.push(`✅ Qo'shilgan: <b>${d.joined}</b>`);
-            if (d.pending > 0) parts.push(`⏳ Tasdiq kutmoqda: <b>${d.pending}</b>`);
+            if (d.pending > 0) parts.push(`⏳ Hali farzandini ulamagan: <b>${d.pending}</b>`);
             if (d.daysEarned > 0) parts.push(`⭐️ Yig'ilgan: <b>${d.daysEarned} kun Pro</b>`);
             stats.innerHTML = parts.join(' &nbsp;·&nbsp; ');
         }
@@ -6742,6 +6742,15 @@ function handleCompleteParentOnboarding() {
             alert(isRu
                 ? "✅ Данные семьи обновлены. Ваш аккаунт уже подтверждён — повторный запрос администратору не отправлялся."
                 : "✅ Oila ma'lumotlari yangilandi. Profilingiz allaqachon tasdiqlangan — adminga qayta so'rov yuborilmadi.");
+            return;
+        }
+        // Yangi oila darhol tasdiqlanadi (server). Ilgari baribir "tasdiqni kuting,
+        // demo rejimda davom eting" oynasi chiqib, odam birinchi qadamda ketib
+        // qolardi. Endi keyingi haqiqiy qadam — farzandni ulash ochiladi.
+        if (data && data.approved) {
+            localStorage.setItem('auth_status', 'approved');
+            if (typeof window.qalqonUlashOch === 'function') window.qalqonUlashOch();
+            else alert(isRu ? "✅ Готово! Теперь подключите ребёнка." : "✅ Tayyor! Endi farzandingizni ulang.");
             return;
         }
         const pendingOverlay = document.getElementById('pendingApprovalOverlay');
