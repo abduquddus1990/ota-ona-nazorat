@@ -1,6 +1,7 @@
 package com.shield.parentalguard.network
 
 import android.content.Context
+import com.shield.parentalguard.location.JoylashuvNavbati
 import com.shield.parentalguard.security.SecurityKeyStoreManager
 
 /**
@@ -23,6 +24,8 @@ object DeviceCredentials {
      * LoginActivity'dagi bitta kod maydoni ham) endi shu bitta joyga tayanadi.
      */
     fun saveDeviceToken(context: Context, deviceToken: String, familyCode: String, childId: String) {
+        // Oldingi ulanishdan qolgan nuqtalar yangi hisobga tushmasin.
+        JoylashuvNavbati.tozala(context)
         val (encToken, iv) = SecurityKeyStoreManager.encryptData(deviceToken)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("device_token_enc", encToken)
@@ -42,6 +45,7 @@ object DeviceCredentials {
      * telefonda bajarilmay qolardi.
      */
     fun clearDeviceToken(context: Context) {
+        JoylashuvNavbati.tozala(context)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .remove("device_token_enc")
             .remove("device_token_iv")

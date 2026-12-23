@@ -60,7 +60,7 @@ jobs:
         working-directory: android
         run: |
           set -o pipefail
-          gradle --no-daemon --stacktrace assembleDebug 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+          gradle --no-daemon --stacktrace assembleDebug testDebugUnitTest 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
 
       # Yig'ish logi tashqaridan o'qilmaydi (403), shuning uchun xato matnini
       # annotatsiya qilib chiqaramiz — u ochiq API orqali ko'rinadi.

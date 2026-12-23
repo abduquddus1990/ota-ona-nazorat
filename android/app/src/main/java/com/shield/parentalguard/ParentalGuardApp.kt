@@ -58,10 +58,19 @@ class ParentalGuardApp : Application() {
             // Telemetriya (WorkManager) esa ruxsatsiz ham bemalol qoladi.
             if (hasLocationPermission(context)) {
                 val serviceIntent = Intent(context, PersistentGuardService::class.java)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(serviceIntent)
-                } else {
-                    context.startService(serviceIntent)
+                // Android 12+ fonda xizmat ochishni taqiqlashi mumkin
+                // (ForegroundServiceStartNotAllowedException). Bu metod
+                // Application.onCreate'dan ham chaqiriladi, ya'ni WorkManager
+                // yoki push jarayonni fonda uyg'otganda xato butun ilovani
+                // yiqitardi. Endi jim o'tamiz: 15 daqiqalik ish baribir
+                // ishlaydi, xizmat esa ruxsat berilgan keyingi paytda yonadi.
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        context.startForegroundService(serviceIntent)
+                    } else {
+                        context.startService(serviceIntent)
+                    }
+                } catch (_: Exception) {
                 }
             }
 

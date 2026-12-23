@@ -8,12 +8,14 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import com.shield.parentalguard.ParentalGuardApp
 import com.shield.parentalguard.R
 import com.shield.parentalguard.location.JoylashuvKuzatuvchi
+import com.shield.parentalguard.services.PersistentGuardService
 import com.shield.parentalguard.ui.AppWebActivity
-import com.shield.parentalguard.workers.TelemetrySyncWorker
+import com.shield.parentalguard.workers.JoyHozirWorker
 
 /**
  * Push xabarlarini qabul qiladi.
@@ -46,8 +48,15 @@ class QalqonMessagingService : FirebaseMessagingService() {
             }
             // Ota-ona "Hozir qayerda?" bosdi: 15 daqiqani kutmay, hoziroq yangi nuqta.
             "joy" -> {
-                val ish = OneTimeWorkRequestBuilder<TelemetrySyncWorker>().build()
+                // Shoshilinch ish: tizim uni navbatga qo'ymay darhol bajaradi
+                // (kunlik kvota tugasa — oddiy ish sifatida).
+                val ish = OneTimeWorkRequestBuilder<JoyHozirWorker>()
+                    .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                    .build()
                 WorkManager.getInstance(this).enqueueUniqueWork("JoyHozir", ExistingWorkPolicy.REPLACE, ish)
+                // Muhim push xizmatni fonda ochishga ruxsat beradi — o'lib qolgan
+                // bo'lsa, shu yerda tiklanadi.
+                if (!PersistentGuardService.ishlayapti) ParentalGuardApp.startMonitoring(this)
                 return
             }
         }

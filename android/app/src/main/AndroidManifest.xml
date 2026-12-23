@@ -32,6 +32,9 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
 
+    <!-- Ekran o'chiqligida nuqta yuborilib bo'lguncha protsessor uxlamasin -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <!-- 5. Tizim qayta yonganda tiklanish -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
@@ -124,6 +127,13 @@
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <!-- "Hozir qayerda?" ishi (JoyHozirWorker) Android 10–11 da shu xizmat
+             orqali bajariladi: joylashuv turi ko'rsatilmasa, tizim rad etadi. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="location"
+            tools:node="merge" />
 
         <!-- Push xabarlari (SOS, hudud, chat) — push/QalqonMessagingService -->
         <service

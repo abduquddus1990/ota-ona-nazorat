@@ -20,10 +20,12 @@ import java.util.concurrent.TimeUnit
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.shield.parentalguard.ParentalGuardApp
+import com.shield.parentalguard.location.JoylashuvYuborish
 import com.shield.parentalguard.network.DeviceCredentials
 import com.shield.parentalguard.network.EncryptedNetworkClient
 import com.shield.parentalguard.network.PairingApi
 import com.shield.parentalguard.security.SecurityKeyStoreManager
+import com.shield.parentalguard.services.PersistentGuardService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -60,6 +62,9 @@ class TelemetrySyncWorker(
             // Hali juftlashmagan (yoki token yo'q) — yuboradigan hech narsa yo'q.
             return@withContext Result.success()
         }
+
+        // Tizim xizmatni o'ldirib qo'ygan bo'lsa — qayta yoqishga urinamiz.
+        if (!PersistentGuardService.ishlayapti) ParentalGuardApp.startMonitoring(applicationContext)
 
         try {
             val battery = readBatteryLevel()
@@ -152,6 +157,8 @@ class TelemetrySyncWorker(
                         // surib qo'yamiz — aks holda qayta urinishda o'sha vaqt
                         // ikkinchi marta yozilib, jami bo'rttirilardi.
                         prefs.edit().putLong("last_usage_sync_at", now).apply()
+                        // Internetsiz yig'ilgan nuqtalar qolgan bo'lsa — ular ham ketsin.
+                        JoylashuvYuborish.navbatniYubor(applicationContext)
                         Result.success()
                     }
                     // 401/403 — token endi hech qanday oilaga tegishli emas:
