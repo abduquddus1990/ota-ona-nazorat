@@ -455,37 +455,48 @@ Deno.env.set("BEPUL_DAVR_TUGASHI", "2000-01-01");
 r = await api({ type: "plan_status", initData: await initData(1001) });
 check(r.ok && r.plan === "free" && !r.bepulDavrTugashi, "37b. davr tugagach — bepul tarif", r);
 
-// 38-40. AI do'st: soxta Gemini (oqim bilan) va bot orqali savol.
-Deno.env.set("GEMINI_API_KEY", "test-kalit");
+// 38-40. AI do'st: soxta Claude (oqim bilan) va bot orqali savol.
+Deno.env.set("ANTHROPIC_API_KEY", "test-kalit");
 const oldFetch = globalThis.fetch;
-let geminiOqim = 0, geminiOddiy = 0;
+let aiOqim = 0, aiOddiy = 0, oqimUzilsin = false;
 globalThis.fetch = (async (input: any, init: any = {}) => {
   const href = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-  if (href.includes("generativelanguage.googleapis.com")) {
-    if (href.includes("streamGenerateContent")) {
-      geminiOqim++;
-      const bolaklar = ["Salom, Madina! ", "6 ni nechaga ko'paytirsak ", "48 bo'ladi?"];
-      const sse = bolaklar.map((t) => "data: " + JSON.stringify({ candidates: [{ content: { parts: [{ text: t }] } }] }) + "\n\n").join("") +
-        "data: " + JSON.stringify({ candidates: [{ content: { parts: [] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 5 } }) + "\n\n";
+  if (href.includes("api.anthropic.com")) {
+    const sorov = JSON.parse(String(init.body || "{}"));
+    if (sorov.stream) {
+      aiOqim++;
+      const bolaklar = ["Salom! ", "6 ni nechaga ko'paytirsak ", "48 bo'ladi?"];
+      const h = (o: any) => `event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`;
+      const sse = h({ type: "message_start", message: { usage: { input_tokens: 5 } } }) +
+        h({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "YASHIRIN FIKR" } }) +
+        bolaklar.map((t) => h({ type: "content_block_delta", index: 1, delta: { type: "text_delta", text: t } })).join("") +
+        (oqimUzilsin ? "" : h({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 9 } }) + h({ type: "message_stop" }));
       return new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } });
     }
-    geminiOddiy++;
-    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "Oddiy javob" }] }, finishReason: "STOP" }] }), { status: 200 });
+    aiOddiy++;
+    return new Response(JSON.stringify({ content: [{ type: "text", text: "Oddiy javob" }], stop_reason: "end_turn" }), { status: 200 });
   }
   return oldFetch(input, init);
 }) as typeof fetch;
 
-r = await api({ type: "ai_tutor_chat", message: "", audio: "data:audio/webm;base64,AAAA", initData: await initData(3001) });
-check(r.status === 400, "38. qo'llab-quvvatlanmaydigan ovoz formati rad etiladi", r);
 r = await api({ type: "ai_tutor_chat", message: "", audio: "data:audio/wav;base64,UklGRg==", initData: await initData(3001) });
-check(r.ok && r.answer === "Oddiy javob" && geminiOqim === 0, "38b. WAV ovozli savol qabul qilinadi (Mini App — oqimsiz)", r);
+check(r.status === 400 && /yozib yubor/.test(r.error || "") && aiOddiy === 0, "38. ovozli savol vaqtincha yopiq: tushunarli javob, pullik chaqiruv yo'q", r);
+t0 = TG.length;
+await hook({ message: { message_id: 9, date: 0, chat: { id: 3001, type: "private" }, from: { id: 3001, first_name: "Madina" }, voice: { file_id: "v1", duration: 5 } } });
+check(tgSince(t0).some((m) => /hozircha ishlamaydi/.test(m.text || "")) && aiOqim + aiOddiy === 0, "38b. botda ham ovozga rost javob", tgSince(t0).map((m) => m.text));
 
 t0 = TG.length;
 await hook({ message: { message_id: 2, date: 0, chat: { id: 3001, type: "private" }, from: { id: 3001, first_name: "Madina" }, text: "48 ni 6 ga bo'lsam necha?" } });
 const qoralamalar = TG.slice(t0).filter((m) => m.method === "sendMessageDraft");
 const yakuniy = tgSince(t0).find((m) => /48 bo'ladi\?/.test(m.text || ""));
-check(geminiOqim === 1 && qoralamalar.length >= 1 && qoralamalar.every((d) => d.chat_id === 3001) && !!yakuniy,
-  "39. botda farzand savoli: javob oqim bilan (sendMessageDraft) + yakuniy xabar", { geminiOqim, q: qoralamalar.length, xabarlar: tgSince(t0).map((m) => m.text?.slice(0, 60)) });
+check(aiOqim === 1 && qoralamalar.length >= 1 && qoralamalar.every((d) => d.chat_id === 3001) && !!yakuniy,
+  "39. botda farzand savoli: javob oqim bilan (sendMessageDraft) + yakuniy xabar", { aiOqim, q: qoralamalar.length, xabarlar: tgSince(t0).map((m) => m.text?.slice(0, 60)) });
+
+check(!tgSince(t0).some((m) => /YASHIRIN/.test(m.text || "")), "39a. modelning ichki mulohazasi bolaga ko'rinmaydi");
+oqimUzilsin = true; aiOddiy = 0; t0 = TG.length;
+await hook({ message: { message_id: 2, date: 0, chat: { id: 3001, type: "private" }, from: { id: 3001, first_name: "Madina" }, text: "yana savol" } });
+check(aiOddiy === 1 && tgSince(t0).some((m) => /Oddiy javob/.test(m.text || "")), "39c. oqim uzilsa yarim javob emas, qaytadan to'liq javob", { aiOddiy });
+oqimUzilsin = false;
 
 // Mini App orqali "_qoralama" berilsa ham — qoralama faqat so'ragan odamning O'Z chatiga.
 t0 = TG.length;
@@ -498,7 +509,7 @@ await hook({ message: { message_id: 3, date: 0, chat: { id: 1001, type: "private
 const otaJavob = tgSince(t0).map((m) => m.text || "").join(" ");
 check(/qayta ishlamaydi/.test(otaJavob) && !/tahlil qilindi/.test(otaJavob), "40. ota-ona rasmiga rost javob (soxta 'tahlil qilindi' yo'q)", otaJavob);
 globalThis.fetch = oldFetch;
-Deno.env.delete("GEMINI_API_KEY");
+Deno.env.delete("ANTHROPIC_API_KEY");
 
 
 // 41-46. YO'LDAMAN, HALI QAYTMADI, BUVI-BUVA, VIDJET (36-migratsiya).
@@ -691,18 +702,23 @@ check(olganlar.size === 8, "50. xabar oilaning barcha a'zolariga yetadi", [...ol
   const qurilma = async (tok: string, fam: string, child: string) =>
     (DB.device_tokens ||= []).push({ id: crypto.randomUUID(), token_hash: await sha(tok), family_code: fam, child_id: child, is_active: true });
   const kop = (n: number, f: () => Promise<any>) => Promise.all(Array.from({ length: n }, f));
-  Deno.env.set("GEMINI_API_KEY", "test-kalit");
+  Deno.env.set("ANTHROPIC_API_KEY", "test-kalit");
   Deno.env.set("BEPUL_DAVR_TUGASHI", "2000-01-01");
   let gemini = 0;
   let oxirgiSorov: any = null;
+  let oxirgiSarlavha: any = {}, oxirgiManzil = "";
+  let aiJavob: (() => Response) | null = null;
   let kechikish = 0;
   const f51 = globalThis.fetch;
   globalThis.fetch = (async (input: any, init: any = {}) => {
     const href = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (href.includes("generativelanguage.googleapis.com")) {
+    if (href.includes("api.anthropic.com")) {
       gemini++;
       oxirgiSorov = JSON.parse(String(init.body || "{}"));
-      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "Javob" }] }, finishReason: "STOP" }] }), { status: 200 });
+      oxirgiSarlavha = init.headers || {};
+      oxirgiManzil = href;
+      if (aiJavob) return aiJavob();
+      return new Response(JSON.stringify({ content: [{ type: "thinking", thinking: "" }, { type: "text", text: "Javob" }], stop_reason: "end_turn" }), { status: 200 });
     }
     // Haqiqiy bazadagi kabi tarmoq kechikishi: usiz poyga holatlari ko'rinmaydi.
     if (kechikish && href.startsWith(SUPA)) await new Promise((res) => setTimeout(res, kechikish));
@@ -745,7 +761,7 @@ check(olganlar.size === 8, "50. xabar oilaning barcha a'zolariga yetadi", [...ol
 
   // 54. Farzand "audience: parent" deb, bolalar qoidalarini aylanib o'tolmaydi.
   await savol({ deviceToken: tokB }, { audience: "parent" });
-  const tizim = oxirgiSorov?.systemInstruction?.parts?.[0]?.text || "";
+  const tizim = oxirgiSorov?.system?.[0]?.text || "";
   check(/o'quvchisining do'stona/.test(tizim), "54. rolni server aniqlaydi, mijoz emas", tizim.slice(0, 80));
 
   // 55. Viktorina va haftalik hisobot ham pullik — ularda ham chegara.
@@ -823,7 +839,79 @@ check(olganlar.size === 8, "50. xabar oilaning barcha a'zolariga yetadi", [...ol
   check(vor.length === 1 && vor[0].chat_id === 9999 && !/Madina/.test(vor[0].text), "61. /voronka faqat adminga, ismlarsiz", vor);
 
   Deno.env.set("BEPUL_DAVR_TUGASHI", "2000-01-01");
-  Deno.env.delete("GEMINI_API_KEY");
+  // 62. Claude so'rovi: to'g'ri shakl, kalit faqat sarlavhada, ism yuborilmaydi.
+  DB.join_attempts = []; DB.ai_chat_messages = [
+    { telegram_id: 3001, role: "assistant", message: "eski javob", created_at: new Date(Date.now() - 9000).toISOString() },
+    { telegram_id: 3001, role: "user", message: "eski savol", created_at: new Date(Date.now() - 8000).toISOString() },
+    { telegram_id: 3001, role: "assistant", message: "eski javob 2", created_at: new Date(Date.now() - 7000).toISOString() },
+  ];
+  const png62 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ";
+  r = await savol({ initData: await initData(3001) }, { childName: "Zilolaxon", image: "data:image/jpeg;base64," + png62 });
+  const q62 = JSON.stringify(oxirgiSorov);
+  check(r.ok && r.answer === "Javob" && oxirgiManzil === "https://api.anthropic.com/v1/messages" && oxirgiSarlavha["x-api-key"] === "test-kalit" && !q62.includes("test-kalit"),
+    "62. Claude'ga so'rov: kalit faqat sarlavhada", { r, oxirgiManzil });
+  check(oxirgiSorov.model === "claude-haiku-5-5" && !("temperature" in oxirgiSorov) && oxirgiSorov.messages[0].role === "user" && oxirgiSorov.messages.at(-1).role === "user",
+    "62b. suhbat user'dan boshlanib user bilan tugaydi, temperature yo'q", oxirgiSorov.messages.map((m: any) => m.role));
+  check(!q62.includes("Zilolaxon"), "62c. farzand ismi AI'ga yuborilmaydi");
+  check(oxirgiSorov.messages.at(-1).content[0].source.media_type === "image/png", "62d. rasm turi ichidan aniqlanadi (nomi jpeg, o'zi png)");
+  r = await savol({ initData: await initData(3001) }, { image: "data:image/heic;base64,AAAAHGZ0eXBoZWlj" });
+  check(r.status === 400 && /JPG/.test(r.error || ""), "62e. HEIC rasm — tushunarli xato", r);
+
+  // 63. Rad etish, band va kalit xatosi — uch xil holat, uch xil javob.
+  aiJavob = () => new Response(JSON.stringify({ content: [{ type: "text", text: "yarim" }], stop_reason: "refusal" }), { status: 200 });
+  r = await savol({ initData: await initData(3001) });
+  check(r.ok && r.blocked === true && /ishongan kattangga/.test(r.answer) && !/yarim/.test(r.answer), "63. model rad etsa — bolaga muloyim javob", r);
+  gemini = 0;
+  aiJavob = () => new Response(JSON.stringify({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } }), { status: 529 });
+  r = await savol({ initData: await initData(3001) });
+  check(r.status === 502 && /band/.test(r.error) && gemini === 2, "63b. band bo'lsa bir marta qayta urinadi", { r, gemini });
+  aiJavob = () => new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "Your credit balance is too low MAXFIY" } }), { status: 400 });
+  t0 = TG.length;
+  r = await savol({ initData: await initData(3001) });
+  check(r.status === 502 && /texnik sabab/.test(r.error) && !JSON.stringify(r).includes("MAXFIY"), "63c. mablag' tugasa — texnik tafsilot mijozga chiqmaydi", r);
+  check(tgSince(t0).some((m) => /AI do'st ishlamayapti/.test(m.text || "")), "63d. mablag' tugasa — adminga xabar", tgSince(t0).map((m) => m.text?.slice(0, 80)));
+
+  // 64. Viktorina va hisobot: Claude'ning JSON shaklidagi javobi o'qiladi.
+  DB.join_attempts = [];
+  aiJavob = () => new Response(JSON.stringify({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ questions: Array.from({ length: 8 }, (_, i) => ({ q: `AI savol ${i}`, a: ["1", "2", "3", "4"], c: i % 4, why: "izoh" })) }) }] }), { status: 200 });
+  r = await api({ type: "quiz_create", category: "maktab", grade: 6, initData: await initData(2001) });
+  check(r.ok && r.questions.length === 8 && r.questions.every((x: any) => /^AI savol/.test(x.q)) && oxirgiSorov.output_config?.format?.type === "json_schema",
+    "64. viktorina savollari Claude'dan keladi", { ok: r.ok, soni: r.questions?.length, q: r.questions?.[0] });
+
+  // 65. Oflayn nuqtalar: bitta so'rovda, takrorsiz, soxta vaqtsiz; begona oilaga yozilmaydi.
+  const tokN = "d65".padEnd(64, "0");
+  await qurilma(tokN, fam1, "android_" + fam1 + "_N");
+  const nMs = Date.now();
+  const eskilar = [
+    { lat: 41.31, lng: 69.21, accuracyM: 12, recordedAt: nMs - 40 * 60000 },
+    { lat: 41.32, lng: 69.22, accuracyM: 12, recordedAt: nMs - 30 * 60000 },
+    { lat: 41.33, lng: 69.23, recordedAt: nMs - 48 * 3600000 }, // juda eski
+    { lat: 41.33, lng: 69.23 },                                  // vaqtsiz
+    { lat: 999, lng: 69.23, recordedAt: nMs - 20 * 60000 },      // yaroqsiz
+  ];
+  const nSoni = () => DB.location_pings.filter((p) => p.child_id === "android_" + fam1 + "_N").length;
+  r = await api({ type: "report_location", deviceToken: tokN, lat: 41.33, lng: 69.23, accuracyM: 10, recordedAt: nMs, oldingi: eskilar });
+  check(r.ok && r.oldingiQabul === 2 && nSoni() === 3, "65. oflayn nuqtalardan faqat yaroqlilari yoziladi", { r, n: nSoni() });
+  r = await api({ type: "report_location", deviceToken: tokN, lat: 41.33, lng: 69.23, accuracyM: 10, recordedAt: nMs + 1000, oldingi: eskilar });
+  check(r.oldingiQabul === 2 && nSoni() === 4, "65b. qayta yuborilgan nuqta ikki marta yozilmaydi", { r, n: nSoni() });
+
+  // 66. Hududdan chiqish: birinchi nuqtada server ikkinchisini darhol so'raydi.
+  const bolaN = "android_" + fam1 + "_N";
+  DB.geofence_zones.push({ family_code: fam1, child_id: bolaN, name: "Uy66", center_lat: 41.3300, center_lng: 69.2300, radius_m: 150 });
+  r = await api({ type: "report_location", deviceToken: tokN, lat: 41.3300, lng: 69.2300, accuracyM: 10, recordedAt: nMs + 2000 });
+  check(r.alerts.some((a: any) => a.type === "enter") && r.tasdiqKerak === false, "66. hududga kirish — darhol xabar", r);
+  r = await api({ type: "report_location", deviceToken: tokN, lat: 41.3330, lng: 69.2300, accuracyM: 10, recordedAt: nMs + 3000 });
+  check(r.alerts.length === 0 && r.tasdiqKerak === true, "66b. chiqishning birinchi nuqtasi: xabar yo'q, lekin tasdiq so'raladi", r);
+  r = await api({ type: "report_location", deviceToken: tokN, lat: 41.3332, lng: 69.2300, accuracyM: 10, recordedAt: nMs + 4000 });
+  check(r.alerts.some((a: any) => a.type === "exit"), "66c. ikkinchi nuqta bilan 'chiqdi' xabari", r);
+
+  // 67. /delete — siyosatda va'da qilingan buyruq; bir bosishda hech narsa o'chmaydi.
+  t0 = TG.length;
+  const oilalar = DB.parent_registrations.length;
+  await hook({ message: { message_id: 70, date: 0, chat: { id: 1001, type: "private" }, from: { id: 1001, username: "otajon" }, text: "/delete" } });
+  check(tgSince(t0).some((m) => /Hisobni o'chirish/.test(m.text || "")) && DB.parent_registrations.length === oilalar, "67. /delete yo'l ko'rsatadi, o'zi o'chirmaydi", tgSince(t0).map((m) => m.text));
+
+  Deno.env.delete("ANTHROPIC_API_KEY");
   globalThis.fetch = f51;
 }
 
