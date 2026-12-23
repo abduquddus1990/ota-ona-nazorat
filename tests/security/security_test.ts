@@ -584,7 +584,7 @@ wa = TG.slice(t0).find((m) => m.method === "answerWidgetQuery");
 check(wa?.widget_query_id === "wq2" && !wa?.data, "46b. begonaga bo'sh javob", wa);
 
 
-// 47. "Hozir qayerda?" — kunlik cheklov yo'q, faqat 2 daqiqalik oraliq (bepul tarifda ham).
+// 47. "Hozir qayerda?" — bepul tarifda kuniga 2 ta, Pro'da cheklovsiz; 2 daqiqalik oraliq 429 (Pro taklifi EMAS).
 DB.location_requests = [];
 const sorov = () => api({ type: "request_location", childId: "tg_3001", initData: initData1001 });
 const initData1001 = await initData(1001);
@@ -594,8 +594,61 @@ DB.location_requests.forEach((r: any) => { r.created_at = new Date(Date.now() - 
 const s3 = await sorov();
 DB.location_requests.forEach((r: any) => { r.created_at = new Date(Date.now() - 3 * 60000).toISOString(); });
 const s4 = await sorov();
-check(s1.status === 200 && s2.status !== 200 && !s2.upgradeRequired && s3.status === 200 && s4.status === 200,
-  "47. bepul tarifda ham 3-4-so'rov ruxsat, ketma-ket bosish — 2 daqiqa kutish", { s1: s1.status, s2: [s2.status, s2.error || s2.reason], s3: s3.status, s4: s4.status });
+const oraliq = () => DB.location_requests.forEach((r: any) => { r.created_at = new Date(Date.now() - 3 * 60000).toISOString(); });
+check(s1.status === 200 && s1.remaining === 1 && s2.status === 429 && !s2.upgradeRequired && s3.status === 200 && s3.remaining === 0 && s4.status === 402 && s4.upgradeRequired,
+  "47. bepul: kuniga 2 ta, ketma-ket bosish — kutish (429), 3-si — Pro taklifi (402)", { s1, s2, s3: s3.status, s4 });
+Deno.env.set("BEPUL_DAVR_TUGASHI", "2099-01-01");
+oraliq();
+const s5 = await sorov();
+oraliq();
+const s6 = await sorov();
+check(s5.status === 200 && s5.remaining === -1 && s6.status === 200, "47b. Pro (va bepul davr): cheklovsiz", { s5: s5.status, s6: s6.status });
+Deno.env.set("BEPUL_DAVR_TUGASHI", "2000-01-01");
+DB.location_requests = [];
+DB.child_pairings.push({ family_code: fam1, child_id: "android_j47", child_name: "J", is_active: true });
+const slotOldin = DB.child_pairings.filter((x: any) => x.family_code === fam1 && x.child_id !== "android_j47").map((x: any) => [x, x.is_active]);
+slotOldin.forEach(([x]: any) => { x.is_active = false; });
+const s7 = await api({ type: "request_location", childId: "android_j47", initData: initData1001 });
+check(s7.status === 200 && s7.remaining === 2 && DB.location_requests.length === 0, "47c. buyruq hech qayerga yetmasa — bepul so'rov kuymaydi", s7);
+slotOldin.forEach(([x, f]: any) => { x.is_active = f; });
+DB.child_pairings = DB.child_pairings.filter((x: any) => x.child_id !== "android_j47");
+DB.location_requests = [];
+
+// 47d. Telefon buyruqni oldi: server yangi nuqtani o'zi kutadi, eskisini "yangi" demaydi.
+{
+  const kp = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]) as CryptoKeyPair;
+  const der = new Uint8Array(await crypto.subtle.exportKey("pkcs8", kp.privateKey));
+  const pem = "-----BEGIN PRIVATE KEY-----\n" + btoa(String.fromCharCode(...der)) + "\n-----END PRIVATE KEY-----\n";
+  Deno.env.set("FCM_SERVICE_ACCOUNT", JSON.stringify({ project_id: "t", client_email: "a@t", private_key: pem }));
+  Deno.env.set("JOY_KUTISH_MS", "5000");
+  const f47 = globalThis.fetch;
+  let javobBeradi = true;
+  globalThis.fetch = (async (i: any, init: any = {}) => {
+    const u = typeof i === "string" ? i : i instanceof URL ? i.href : i.url;
+    if (u.includes("oauth2.googleapis.com")) return new Response(JSON.stringify({ access_token: "x", expires_in: 3600 }));
+    if (u.includes("fcm.googleapis.com")) {
+      if (javobBeradi) setTimeout(() => DB.location_pings.push({ id: crypto.randomUUID(), family_code: fam1, child_id: "tg_3001", lat: 41.5, lng: 69.5, accuracy_m: 10, recorded_at: new Date().toISOString() }), 1000);
+      return new Response("{}");
+    }
+    return f47(i, init);
+  }) as typeof fetch;
+  const eskiPing = DB.location_pings || [];
+  DB.location_pings = [{ id: "e", family_code: fam1, child_id: "tg_3001", lat: 41.1, lng: 69.1, accuracy_m: 10, recorded_at: new Date(Date.now() - 3600000).toISOString() }];
+  (DB.push_tokens ||= []).push({ id: "p47", family_code: fam1, subject_id: "tg_3001", token: "t47" });
+  DB.location_requests = [];
+  const t47 = TG.length;
+  const a = await sorov();
+  check(a.ok && a.telefon && a.yangi && a.location?.lat === 41.5 && !tgSince(t47).some((m) => m.chat_id == 3001), "47d. telefon javob berdi: yangi nuqta qaytadi, boladan so'ralmaydi", a);
+  javobBeradi = false;
+  DB.location_requests = [];
+  DB.location_pings = DB.location_pings.filter((p: any) => p.id === "e");
+  const b = await sorov();
+  check(b.ok && b.telefon && !b.yangi && b.location?.lat === 41.1, "47e. telefon javob bermadi: eski nuqta 'yangi' deb ko'rsatilmaydi", b);
+  globalThis.fetch = f47;
+  DB.location_pings = eskiPing; DB.location_requests = [];
+  DB.push_tokens = DB.push_tokens.filter((p: any) => p.id !== "p47");
+  Deno.env.delete("FCM_SERVICE_ACCOUNT"); Deno.env.delete("JOY_KUTISH_MS");
+}
 
 // 48. Buvi-buva botda ham faqat ko'radi (Mini App cheklovini tugma/buyruq aylanib o'tmasin).
 const uyVazifasi = (id: string) => ({ id, family_code: fam1, child_id: "tg_3001", subject: "Matematika", status: "pending", created_at: new Date().toISOString() });

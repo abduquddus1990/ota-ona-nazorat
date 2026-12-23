@@ -311,9 +311,12 @@ body[data-theme="tong"] .from-violet-400 .text-white {color:#ffffff}
 .pro-holat.ochiq{border-color:#9ddcc2;background:#f1fbf6}
 .pro-holat span{color:#5a6f88;font-weight:600}
 .pro-jadval{background:#fff;border:1.5px solid #dbe7f3;border-radius:18px;padding:6px 14px}
-.pro-qator{display:grid;grid-template-columns:1fr 68px 84px;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid #edf2f8;font:700 12.5px/1.3 'Nunito',sans-serif;color:#0f2a4a}
+.pro-qator{display:grid;grid-template-columns:1fr 76px 80px;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid #edf2f8;font:700 12.5px/1.3 'Nunito',sans-serif;color:#0f2a4a}
 .pro-qator:last-child{border:0}
-.pro-qator i{font-style:normal;color:#8a9bb0;text-align:center}
+.pro-qator small{display:block;font-weight:600;font-size:11px;line-height:1.35;color:#5a6f88;margin-top:2px}
+.pro-bolim{font:900 13px/1.3 'Nunito',sans-serif;color:#0f2a4a;padding:6px 4px 0}
+.pro-boshqator{position:sticky;top:0;z-index:2}
+.pro-qator i{font-style:normal;color:#5a6f88;text-align:center}
 .pro-qator b{color:#1d6fe0;text-align:center;font-weight:900}
 .pro-qator.pro-bosh b{color:#5a6f88;font-size:11.5px}
 .pro-qator.pro-bosh b:last-child{color:#1d6fe0}

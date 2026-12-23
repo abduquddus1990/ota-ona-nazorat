@@ -1189,8 +1189,8 @@ function renderQuotaBadge(remaining, plan) {
         return;
     }
     el.textContent = remaining > 0
-        ? ('Bepul: yana ' + remaining + ' ta so\'rov')
-        : 'Bepul limit tugadi';
+        ? ('Bugun yana ' + remaining + ' ta bepul so\'rov')
+        : 'Bugungi bepul so\'rovlar tugadi';
     el.className = remaining > 0
         ? 'text-[10px] font-bold text-slate-400'
         : 'text-[10px] font-bold text-rose-400';
@@ -1238,7 +1238,10 @@ async function requestChildLocation() {
         return;
     }
 
-    if (btn) { btn.disabled = true; btn.textContent = '📍 So\'ralmoqda...'; }
+    // Server telefondan yangi nuqta kelishini 30 soniyagacha kutadi.
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Telefondan olinmoqda…'; }
+    const proTaklif = document.getElementById('proOfferBox');
+    if (proTaklif) proTaklif.classList.add('hidden');
     try {
         const resp = await fetch(QALQON_BOT_FN, {
             method: 'POST',
@@ -1247,7 +1250,8 @@ async function requestChildLocation() {
         });
         const data = await resp.json();
 
-        if (resp.status === 402 || data.upgradeRequired) {
+        // Faqat haqiqiy tarif chegarasi. "Biroz kuting" javobi Pro taklifi emas.
+        if (data.upgradeRequired) {
             renderQuotaBadge(0, data.plan || 'free');
             showProOffer(data.error || 'Bu imkoniyat Pro tarifda mavjud.');
             return;
@@ -1295,7 +1299,9 @@ async function requestChildLocation() {
                     : "") +
                   "Bundan keyin farzandingiz botdagi o'z panelini har ochganda joylashuvi avtomatik saqlanadi.");
         }
-        if (data.location && data.asked && tg && tg.showAlert) {
+        if (data.location && data.telefon && !data.yangi) {
+            alert("Telefon hali javob bermadi — internetsiz yoki o'chiq bo'lishi mumkin. Xaritada so'nggi ma'lum joy ko'rsatildi.");
+        } else if (data.location && data.asked && !data.telefon && tg && tg.showAlert) {
             tg.showAlert("📨 Farzandingizga so'rov yuborildi. Hozir ko'rinib turgani — so'nggi ma'lum joy; yangisi kelganda bot xabar beradi.");
         }
     } catch (e) {
@@ -7191,7 +7197,7 @@ async function renderMyFamily() {
         planEl.textContent = plan.plan === 'pro'
             ? 'Pro — cheklovsiz'
             : 'Bepul' + (typeof plan.remaining === 'number' && plan.remaining >= 0
-                ? ' · ' + plan.remaining + ' ta joylashuv so\'rovi qoldi' + (plan.windowHours ? ' (' + plan.windowHours + ' soat ichida)' : '')
+                ? ' · ' + plan.remaining + ' ta joylashuv so\'rovi qoldi' + ' (bugun)'
                 : '');
     }
 }

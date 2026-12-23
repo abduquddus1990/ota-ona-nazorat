@@ -1686,8 +1686,8 @@ async function clearEntryState(actorKey: string): Promise<void> {
 // ============================================================================
 // TARIF VA LOKATSIYA KVOTASI
 //
-// BEPUL  — 1 ta farzand, siljuvchi 48 soat ichida 2 ta lokatsiya so'rovi.
-// PRO    — o'sha oynadagi 3-so'rovdan va 2-farzandning har qanday
+// BEPUL  — 1 ta farzand, kuniga 2 ta lokatsiya so'rovi (Toshkent kuni).
+// PRO    — o'sha kundagi 3-so'rovdan va 2-farzandning har qanday
 //          so'rovidan boshlab talab qilinadi.
 //
 // Kvota SERVERDA hisoblanadi. Mijozda hisoblansa, Mini App'ning kodini
@@ -1722,7 +1722,7 @@ const PRO_LIVE_HOURS = 8;
 // byudjetni yeb qo'yishi mumkin.
 const AI_FREE_DAILY = 20;
 // 200 ta amalda hech kim ishlatmaydigan va xarajatni oshiradigan son edi.
-const AI_PRO_DAILY = 60;
+const AI_PRO_DAILY = 40; // 2026-12-23, egasi qarori (60 edi)
 const AI_VIKTORINA_KUNLIK = 10;
 const AI_HISOBOT_KUNLIK = 3;
 
@@ -1807,13 +1807,14 @@ async function freeSlotChildId(familyCode: string): Promise<string | null> {
   return data && data[0] ? data[0].child_id : null;
 }
 
-/** Oxirgi 48 soatda shu farzand uchun nechta so'rov bo'lgan. */
+/** Bugun shu farzand uchun nechta so'rov bo'lgan. */
 async function locationRequestsInWindow(
   familyCode: string,
   childId: string
 ): Promise<number> {
   if (!db) return 0;
-  const since = new Date(Date.now() - FREE_WINDOW_HOURS * 3600 * 1000).toISOString();
+  // "Kuniga 2 ta" — Toshkent kuni bo'yicha: yarim tunda yangilanadi.
+  const since = new Date(tashkentDayStartISO()).toISOString();
   const { data } = await db
     .from("location_requests")
     .select("id")
@@ -1840,10 +1841,10 @@ async function evaluateLocationQuota(
   upgradeRequired: boolean;
   resetInHours: number;
 }> {
-  // 2026-12-10, egasi qarori: "Hozir qayerda?" HAMMA uchun cheklovsiz va
-  // bepul (Telegram xabari va FCM tekin; server chaqiruvi Supabase'ning
-  // bepul chegarasiga sig'adi). Kunlik son yo'q — faqat SPAMGA qarshi
-  // oraliq: bitta farzandga 2 daqiqada bir marta. Sababi pul emas: har
+  // 2026-12-23, egasi qarori: bepul tarifda KUNIGA 2 marta, Pro'da
+  // cheklovsiz (server so'rovlarini kamaytirish uchun; 12-10 dagi "hammaga
+  // cheklovsiz" bekor qilindi). Bepul davrda hamma Pro — chegara ishlamaydi.
+  // Ikkala tarifda ham SPAMGA qarshi oraliq bor: 2 daqiqada bir marta. Har
   // so'rov farzandga Telegram xabari / telefoniga buyruq yuboradi, ketma-ket
   // bosish bolani bezovta qiladi va batareyani yeydi.
   const plan = await getPlan(familyCode);
@@ -1878,7 +1879,26 @@ async function evaluateLocationQuota(
       resetInHours: 0,
     };
   }
-  return { allowed: true, plan, reason: "Cheklovsiz", remaining: -1, upgradeRequired: false, resetInHours: 0 };
+  if (plan === "pro") {
+    return { allowed: true, plan, reason: "Cheklovsiz", remaining: -1, upgradeRequired: false, resetInHours: 0 };
+  }
+  const ishlatildi = await locationRequestsInWindow(familyCode, childId);
+  const yangilanish = Math.max(1, Math.ceil(
+    (Date.parse(tashkentDayStartISO()) + 86400000 - Date.now()) / 3600000));
+  if (ishlatildi >= FREE_LOCATION_REQUESTS) {
+    return {
+      allowed: false,
+      plan,
+      reason: `Bugungi ${FREE_LOCATION_REQUESTS} ta bepul so'rov ishlatildi. Ertaga yana ochiladi, Pro tarifda cheklov yo'q.`,
+      remaining: 0,
+      upgradeRequired: true,
+      resetInHours: yangilanish,
+    };
+  }
+  return {
+    allowed: true, plan, reason: "", remaining: FREE_LOCATION_REQUESTS - ishlatildi,
+    upgradeRequired: false, resetInHours: yangilanish,
+  };
 }
 
 const SORASH_ORALIGI_MS = 2 * 60 * 1000;
@@ -3368,6 +3388,22 @@ async function buildWhereReport(
   return { text: lines.join("\n"), keyboard: { inline_keyboard: rows } };
 }
 
+/** Telefondan yangi nuqta kelishini kutadi (standart 30 s gacha, har 2 s da qaraydi). */
+async function yangiNuqtaniKut(familyCode: string, childId: string): Promise<boolean> {
+  if (!db) return false;
+  const muddat = Number(Deno.env.get("JOY_KUTISH_MS") || 30000);
+  // Telefon 1-2 daqiqalik o'lchovni ham "hozirgi" deb yuboradi.
+  const dan = new Date(Date.now() - 2 * 60000).toISOString();
+  const tugash = Date.now() + muddat;
+  while (true) {
+    const { data } = await db.from("location_pings").select("recorded_at")
+      .eq("family_code", familyCode).eq("child_id", childId).gte("recorded_at", dan).limit(1);
+    if (data && data[0]) return true;
+    if (Date.now() + 2000 > tugash) return false;
+    await new Promise((res) => setTimeout(res, 2000));
+  }
+}
+
 /**
  * Bolaga "joylashuvingni yubor" xabarini yuboradi — kvota bilan.
  * Mini App (request_location) va bot tugmasi (askloc_) AYNAN shu yo'ldan
@@ -3385,8 +3421,9 @@ async function askChildForLocation(
   live: boolean;
   liveUntil: string | null;
   asked: boolean;
+  telefon: boolean; // buyruq farzand telefonidagi ilovaga yetdi
 }> {
-  const base = { live: false, liveUntil: null as string | null, asked: false };
+  const base = { live: false, liveUntil: null as string | null, asked: false, telefon: false };
   if (!db) return { ...base, status: 500, ok: false, error: "Baza ulanmagan" };
 
   // Bu farzand haqiqatan shu oilaga tegishlimi. Callback ma'lumotini qo'lda
@@ -3411,28 +3448,35 @@ async function askChildForLocation(
       : null;
   if (liveUntil) {
     return {
-      status: 200, ok: true, live: true, liveUntil, asked: false,
+      status: 200, ok: true, live: true, liveUntil, asked: false, telefon: false,
       quota: { allowed: true, plan: await getPlan(familyCode), remaining: -1, resetInHours: 0, reason: "", upgradeRequired: false },
     };
   }
 
   const q = await evaluateLocationQuota(familyCode, childId);
-  if (!q.allowed) return { ...base, status: 402, ok: false, error: q.reason, quota: q };
+  // 402 — faqat tarif chegarasi. "Biroz kuting" (2 daqiqalik oraliq) 429:
+  // ilgari u ham 402 edi va panel ota-onaga bekorga "Pro kerak" derdi.
+  if (!q.allowed) return { ...base, status: q.upgradeRequired ? 402 : 429, ok: false, error: q.reason, quota: q };
 
-  await db.from("location_requests").insert({
+  const { data: yozuv } = await db.from("location_requests").insert({
     family_code: familyCode,
     child_id: childId,
     requested_by_telegram_id: requestedByTelegramId,
     plan_at_request: q.plan,
-  });
+  }).select("id").limit(1);
 
   // Android ilovali farzand: telefon jim buyruq oladi va 15 daqiqani
   // kutmasdan hoziroq yangi nuqta yuboradi (2026-12-09).
-  const pushYetdi = !childId.startsWith("tg_")
-    ? (await sendDataPush(familyCode, [childId], { tur: "joy" })) > 0
-    : false;
+  // Telegram ID'li farzandning telefonida ham ilova bo'lishi mumkin: buyruq
+  // yetsa, bolani xabar bilan bezovta qilmaymiz.
+  const pushYetdi = (await sendDataPush(familyCode, [childId], { tur: "joy" })) > 0;
 
-  const askTgId = childId.startsWith("tg_") ? childId.slice(3) : null;
+  const askTgId = childId.startsWith("tg_") && !pushYetdi ? childId.slice(3) : null;
+  // Na telefonga, na Telegram'ga yetdi — ota-onaning bepul so'rovi kuymasin.
+  if (!pushYetdi && !askTgId && yozuv && yozuv[0]) {
+    await db.from("location_requests").delete().eq("id", yozuv[0].id);
+    q.remaining = q.remaining > 0 ? q.remaining + 1 : q.remaining; // handler 1 ta ayiradi
+  }
   if (askTgId) {
     await sendMessage(
       askTgId,
@@ -3447,7 +3491,7 @@ async function askChildForLocation(
       }
     );
   }
-  return { ...base, status: 200, ok: true, quota: q, asked: !!askTgId || pushYetdi };
+  return { ...base, status: 200, ok: true, quota: q, asked: !!askTgId || pushYetdi, telefon: pushYetdi };
 }
 
 async function notifyAdmins(
@@ -9801,12 +9845,20 @@ async function handleRequest(req: Request): Promise<Response> {
         );
       }
 
+      // Telefonga buyruq yetgan bo'lsa, yangi nuqtani shu yerda kutamiz:
+      // ilgari panel eski joyni chizib qo'yardi va yangisi kelganini bilmasdi.
+      // Kutish serverda — mijoz qayta-qayta so'rov yuborib, chaqiruvlar
+      // chegarasini yemasin (bitta bosish = bitta chaqiruv).
+      const yangiKeldi = r.telefon ? await yangiNuqtaniKut(familyCode, childId) : false;
+
       // Eng so'nggi ma'lum joylashuv (qurilma yoki Mini App yuborgan).
       const nuqta = await ishonchliOxirgiNuqta(familyCode, childId);
 
       return new Response(
         JSON.stringify({
           ok: true,
+          telefon: r.telefon,
+          yangi: yangiKeldi,
           plan: q!.plan,
           // Pro uchun -1 (cheklovsiz), bepul uchun bu so'rovdan keyin qolgani.
           remaining: q!.remaining > 0 ? q!.remaining - 1 : q!.remaining,
@@ -9834,8 +9886,7 @@ async function handleRequest(req: Request): Promise<Response> {
           freeRequestsPerWindow: FREE_LOCATION_REQUESTS,
           windowHours: FREE_WINDOW_HOURS,
           freeSlotChildId: slot,
-          // 2026-12-10: "Hozir qayerda?" hamma uchun cheklovsiz.
-          remaining: -1,
+          remaining: plan === "pro" ? -1 : Math.max(0, FREE_LOCATION_REQUESTS - used),
           // Hamma uchun bepul Pro davri: panel "1-aprelgacha bepul" deydi.
           bepulDavrTugashi: bepulDavrTugashi(),
         }),
@@ -12428,6 +12479,9 @@ async function handleRequest(req: Request): Promise<Response> {
         let javob: string;
         if (r.ok && r.live) {
           javob = "🟢 <b>Jonli joylashuv yoqilgan</b> — farzandingiz joyi o'zi yangilanib turibdi. Bezovta qilmadim.";
+        } else if (r.ok && r.telefon) {
+          javob = "📡 <b>Farzandingiz telefoniga buyruq yetdi.</b>\n\n" +
+            "Yangi joylashuv odatda yarim daqiqa ichida paneldagi xaritada ko'rinadi.";
         } else if (r.ok && r.asked) {
           javob =
             "📨 <b>Farzandingizga so'rov yuborildi.</b>\n\n" +
