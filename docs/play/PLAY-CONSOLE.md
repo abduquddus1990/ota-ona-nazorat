@@ -139,7 +139,7 @@ Skrinshotlarda haqiqiy bola ismi, joylashuvi yoki yuzi ko'rinmasin — sinov oil
 **Do you provide a way for users to request that their data is deleted?** → **Yes**
 (ilovada "Hisobni o'chirish" + https://qalqonai.uz/account-deletion.html)
 
-**Shared with third parties?** → hamma turlar uchun **No**. Gemini (AI), Supabase
+**Shared with third parties?** → hamma turlar uchun **No**. Anthropic Claude (AI), Supabase
 (server), Telegram (xabarlar) — bizning nomimizdan ishlov beruvchi xizmatlar
 ("service providers"); Play qoidasiga ko'ra bu "sharing" hisoblanmaydi.
 

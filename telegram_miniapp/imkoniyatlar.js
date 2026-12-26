@@ -46,16 +46,30 @@
     // Menyuda doim turadi (egasi talabi). Hozir bepul davr: hamma Pro.
     // To'lov ulanganda shu oynaga "Pro'ga o'tish" tugmasi qo'shiladi.
     // =====================================================================
-    const PRO_QATORLAR = [
-        ['Farzandlar', '1', '4 tagacha'],
-        ['"Hozir qayerda?" so\'rovi', 'cheklovsiz', 'cheklovsiz'],
-        ['"Yo\'ldaman" — jonli yo\'l', '—', '✓'],
-        ['"Hali qaytmadi" ogohlantirishi', '—', '✓'],
-        ['Joylashuv tarixi', 'bugun', '30 kun'],
-        ['AI do\'st', 'kuniga 20', 'kuniga 60 + ovoz'],
-        ['Haftalik AI hisobot, ekran vaqti', '—', '✓'],
-        ['Buvi-buvalar, ikkinchi ota-ona', '1 kishi', '4 kishi'],
-        ['Botda "Farzandim bugun" vidjeti', '—', '✓']
+    // Har qator SERVERDAGI haqiqiy cheklovga mos (getPlan tekshiruvlari).
+    // Bu yerga yozishdan oldin index.ts da shu cheklov borligini tekshiring:
+    // ilgari jadval "Yo'ldaman" va haftalik hisobotni Pro deb ko'rsatardi,
+    // aslida ular bepul tarifda ham ochiq edi.
+    const PRO_BOLIMLAR = [
+        ['📍 Joylashuv', [
+            ['Joylashuvni so\'rash', 'Tugmani bossang, farzand telefoni yangi joyini yuboradi', 'kuniga 2 marta', 'cheklovsiz'],
+            ['Kuzatiladigan farzandlar', 'Joylashuvini so\'rash mumkin bo\'lganlar', '1 ta', 'hammasi'],
+            ['Uy va maktab xabarlari', '«Yetib keldi» va «chiqdi»', '2 ta hudud', 'cheklovsiz'],
+            ['«Hali qaytmadi»', 'Odatdagi vaqtda uyga kelmasa, xabar beradi', '—', '✓'],
+            ['Kun marshruti', 'Farzand qayerlarda bo\'lgani', 'bugun, 8 nuqta', '30 kun'],
+            ['Jonli joylashuv', 'Farzand Telegram\'da yoqqanda', '2 soat', '8 soat'],
+            ['«Yo\'ldaman»', 'Yo\'lga chiqqanda jonli kuzatish', '✓', '✓']
+        ]],
+        ['🧠 O\'qish va ekran', [
+            ['AI do\'st savollari', 'Har bir farzandga', 'kuniga 20', 'kuniga 40'],
+            ['Ekran vaqti hisoboti', 'Qaysi ilovada qancha vaqt', '—', '✓'],
+            ['Haftalik hisobot', 'Farzandingiz haftasi qisqacha', '✓', '✓']
+        ]],
+        ['🛡️ Doim bepul', [
+            ['SOS tugmasi', 'Pullik bo\'lmaydi', '✓', '✓'],
+            ['Oila chati', '', '✓', '✓'],
+            ['Ball va sovg\'alar', '', '✓', '✓']
+        ]]
     ];
 
     window.qalqonProOch = async function () {
@@ -64,11 +78,12 @@
         if (!box) return;
         box.innerHTML =
             '<div class="pro-holat" id="proHolat">…</div>' +
-            '<div class="pro-jadval">' +
-                '<div class="pro-qator pro-bosh"><span></span><b>Bepul</b><b>Pro</b></div>' +
-                PRO_QATORLAR.map(q => '<div class="pro-qator"><span>' + esc(q[0]) + '</span><i>' + esc(q[1]) + '</i><b>' + esc(q[2]) + '</b></div>').join('') +
-            '</div>' +
-            '<p class="pro-izoh">To\'lov usullari (Telegram Stars, Click, Payme) bepul davr tugashidan oldin ochiladi. Hozir hech narsa to\'lash shart emas.</p>';
+            '<div class="pro-jadval pro-boshqator"><div class="pro-qator pro-bosh"><span></span><b>Bepul</b><b>Pro</b></div></div>' +
+            PRO_BOLIMLAR.map(b =>
+                '<div class="pro-bolim">' + esc(b[0]) + '</div><div class="pro-jadval">' +
+                b[1].map(q => '<div class="pro-qator"><span>' + esc(q[0]) + (q[1] ? '<small>' + esc(q[1]) + '</small>' : '') + '</span><i>' + esc(q[2]) + '</i><b>' + esc(q[3]) + '</b></div>').join('') +
+                '</div>').join('') +
+            '<p class="pro-izoh">Pro narxi va to\'lov usullari bepul davr tugashidan oldin e\'lon qilinadi. Hozir hech narsa to\'lash shart emas.</p>';
         const holat = document.getElementById('proHolat');
         try {
             const j = await server({ type: 'plan_status' });

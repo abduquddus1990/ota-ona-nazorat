@@ -477,9 +477,9 @@ const I18N = {
         liveRadar: "📍 Jonli Oila Radari",
         freeForLife: "Bepul",
         voiceRadarBtn: "Ovozli Radar",
-        aiTitle: "Gemini AI Dars & Qiziqish Murabbiyi",
-        aiSub: "Ovozli, Matnli va Rasm orqali tavsiyalar",
-        aiWelcome: "Assalomu alaykum! Men farzandingizning darsliklarini o'zlashtirishi, qiziqishlari va raqamli odatlarini tahlil qiluvchi AI yordamchisiman. Darslik topshirig'i rasmini yuklang, savol yozing yoki ovozli xabar qoldiring! 🌟",
+        aiTitle: "AI dars va qiziqish murabbiyi",
+        aiSub: "Matn va rasm orqali tavsiyalar",
+        aiWelcome: "Assalomu alaykum! Men farzandingizning darsliklarini o'zlashtirishi, qiziqishlari va raqamli odatlarini tahlil qiluvchi AI yordamchisiman. Darslik topshirig'i rasmini yuklang, savol yozing! 🌟",
         readyForAnalysis: "Tahlil uchun tayyor",
         chip1: "💡 Darsga qiziqishni oshirish",
         chip2: "🎬 Reels & Video tahlili",
@@ -545,7 +545,7 @@ const I18N = {
         childGoalTitle: "🎯 Tizimning Asosiy Maqsadi Nima?",
         childGoalDesc: "Bu dastur seni nazorat qilish yoki jazolash uchun emas! Asosiy maqsad — darslarda a'lochi bo'lishing, qiyin masalalarni oson yechishing, vaqtingni qiziqarli o'tkazishing va xavfsizligingni ta'minlashda senga eng yaqin aqlli do'st bo'lishdir.",
         childBenefitsTitle: "🌟 Senga Qanday Katta Afzalliklari Bor?",
-        childBenefit1Title: "Gemini AI Aqlli Murabbiy",
+        childBenefit1Title: "Aqlli AI murabbiy",
         childBenefit1Desc: "Tushunarsiz darslik misollarini rasmga olib yubor, u senga oddiy va qiziqarli qilib tushuntirib beradi.",
         childBenefit2Title: "100 Ballik e-Maktab & Rag'bat",
         childBenefit2Desc: "Fanlardan yuqori ball to'plab, ota-onang bilan kelishgan holda maxsus mukofotlar va sayrlar yutib olasan.",
@@ -577,8 +577,8 @@ const I18N = {
         aboutText1: "Hurmatli ota-onalar! Qalqon AI tizimining bosh falsafasi hech qachon bolaning orqasidan poyloqchilik qilish yoki uning shaxsiy erkinligini cheklash emas.",
         aboutText2: "Bizning asosiy maqsadimiz — farzandimizni raqamli xavf-xatarlardan asrash, darslarni 100 ballik DTS davlat standarti bo'yicha a'lo o'zlashtirishiga yordam berish va oilada o'zaro ishonch muhitini mustahkamlashdir.",
         aboutPrivacyHead: "100% Shaffoflik va Maxfiylik:",
-        aboutPrivacyBody: "Biz shaxsiy chatlarni o'qimaymiz va videolarni tomosha qilmaymiz. Tizim faqat qiziqish vektorlari va darsliklar tahlilini yuritadi.",
-        aboutAiHead: "Gemini AI Yordamchi & Repetitor:",
+        aboutPrivacyBody: "Farzandingizning joylashuvi, ilovalarda o'tkazgan vaqti va telefon quvvatini ko'rsatamiz. Yozishmalar, qo'ng'iroqlar, ekran va brauzer tarixini o'qimaymiz.",
+        aboutAiHead: "AI do'st va repetitor:",
         aboutAiBody: "Qiyin darslik topshiriqlarini rasmga olib yuborish orqali bolaga do'stona va tushunarli yechimlar taqdim etiladi.",
         aboutContactHint: "Loyiha bo'yicha taklif, mulohaza va murojaatlaringiz uchun rasmiy manzil:",
         writeGmailBtn: "Gmail orqali xat yozish",
@@ -606,7 +606,7 @@ const I18N = {
         freeQualityNotice: "Eslatma: Tizim sifati va serverlar barqarorligini ta'minlash maqsadida kelajakda bepul versiyaga ham juda kam (ramziy) miqdorda to'lov joriy etilishi mumkin.",
         proPlanBadge: "Premium Farzand Nazorati",
         proPlanTitle: "Pro Versiya 💎",
-        proPlanDesc: "🧠 Gemini AI Murabbiy (Ovoz/Rasm/Matn), 📚 1-11 Sinf DTS e-Maktab 100 ballik tahlil va 🎬 Reels chuqur tahlili",
+        proPlanDesc: "🧠 AI murabbiy (rasm/matn), 📚 1-11 Sinf DTS e-Maktab 100 ballik tahlil va 🎬 Reels chuqur tahlili",
         proPrice: "10,000",
         perChildMonth: "so'm / oy (har bir bola uchun)",
         activateProBtn: "💎 Pro Versiyani Faollashtirish",
@@ -625,9 +625,9 @@ const I18N = {
         liveRadar: "📍 Семейный Онлайн-Радар",
         freeForLife: "Бесплатно",
         voiceRadarBtn: "Голосовой Радар",
-        aiTitle: "Gemini AI Наставник по Учёбе и Интересам",
-        aiSub: "Голосовые, текстовые и фото-рекомендации",
-        aiWelcome: "Здравствуйте! Я AI-помощник, анализирующий успеваемость, интересы и цифровые привычки вашего ребёнка. Загрузите фото задания, задайте вопрос или отправьте голосовое сообщение! 🌟",
+        aiTitle: "ИИ-наставник по учёбе и интересам",
+        aiSub: "Текстовые и фото-рекомендации",
+        aiWelcome: "Здравствуйте! Я AI-помощник, анализирующий успеваемость, интересы и цифровые привычки вашего ребёнка. Загрузите фото задания, задайте вопрос! 🌟",
         readyForAnalysis: "Готово к анализу",
         chip1: "💡 Повысить интерес к учёбе",
         chip2: "🎬 Анализ Reels и видео",
@@ -669,8 +669,8 @@ const I18N = {
         aboutText1: "Уважаемые родители! Главная философия Qalqon AI — это ни в коем случае не слежка и не ограничение свободы ребёнка.",
         aboutText2: "Наша главная цель — защитить детей от цифровых угроз, помочь учиться на 100 баллов по стандартам DTS и построить атмосферу взаимного доверия в семье.",
         aboutPrivacyHead: "100% Прозрачность и Приватность:",
-        aboutPrivacyBody: "Мы не читаем личные чаты и не смотрим видео. Анализируются только векторы интересов и успеваемость.",
-        aboutAiHead: "Gemini AI Репетитор и Наставник:",
+        aboutPrivacyBody: "Показываем местоположение ребёнка, время в приложениях и заряд телефона. Переписку, звонки, экран и историю браузера не читаем.",
+        aboutAiHead: "ИИ-друг и репетитор:",
         aboutAiBody: "Сфотографируйте сложное задание из учебника, и AI объяснит решение простым и понятным языком.",
         aboutContactHint: "Официальный адрес для предложений и связи с создателями:",
         writeGmailBtn: "Написать через Gmail",
@@ -700,7 +700,7 @@ const I18N = {
         btnSubmitLogin: "🚀 Войти",
         approvalNoticeTitle: "Полный Доступ Активен",
         approvalNoticeHeader: "Добро пожаловать в Qalqon AI!",
-        approvalNoticeDesc: "Все разделы (Радар, Gemini AI, e-Maktab 100 баллов) открыты для вас без ограничений.",
+        approvalNoticeDesc: "Все разделы (Радар, ИИ-друг, e-Maktab 100 баллов) открыты для вас без ограничений.",
         roleParent: "Панель Родителя",
         roleChild: "Панель Ребёнка",
         childWelcomeTitle: "Привет, Юный Герой! 🌟",
@@ -708,7 +708,7 @@ const I18N = {
         childGoalTitle: "🎯 Какова Главная Цель Системы?",
         childGoalDesc: "Это приложение создано не для наказаний или слежки! Главная цель — помочь тебе учиться на отлично, легко решать сложные задачи, полезно проводить время и быть в безопасности.",
         childBenefitsTitle: "🌟 Какие Супер-Возможности Ты Получаешь?",
-        childBenefit1Title: "Умный Наставник Gemini AI",
+        childBenefit1Title: "Умный ИИ-наставник",
         childBenefit1Desc: "Сфотографируй сложный пример из учебника, и AI объяснит решение просто и понятно.",
         childBenefit2Title: "100-Балльный e-Maktab и Награды",
         childBenefit2Desc: "Получай высокие баллы по предметам и выигрывай классные призы и прогулки от родителей.",
@@ -751,7 +751,7 @@ const I18N = {
         freeQualityNotice: "Примечание: В целях повышения качества и стабильности серверов в будущем для бесплатной версии также может быть введена минимальная символическая плата.",
         proPlanBadge: "Премиум Контроль",
         proPlanTitle: "Pro Версия 💎",
-        proPlanDesc: "🧠 Gemini AI Наставник (Голос/Фото/Текст), 📚 1-11 классы DTS e-Maktab анализ 100 баллов и 🎬 Анализ Reels",
+        proPlanDesc: "🧠 ИИ-наставник (фото/текст), 📚 1-11 классы DTS e-Maktab анализ 100 баллов и 🎬 Анализ Reels",
         proPrice: "10,000",
         perChildMonth: "сум / месяц (за каждого ребёнка)",
         activateProBtn: "💎 Активировать Pro Версию",
@@ -1189,8 +1189,8 @@ function renderQuotaBadge(remaining, plan) {
         return;
     }
     el.textContent = remaining > 0
-        ? ('Bepul: yana ' + remaining + ' ta so\'rov')
-        : 'Bepul limit tugadi';
+        ? ('Bugun yana ' + remaining + ' ta bepul so\'rov')
+        : 'Bugungi bepul so\'rovlar tugadi';
     el.className = remaining > 0
         ? 'text-[10px] font-bold text-slate-400'
         : 'text-[10px] font-bold text-rose-400';
@@ -1238,7 +1238,10 @@ async function requestChildLocation() {
         return;
     }
 
-    if (btn) { btn.disabled = true; btn.textContent = '📍 So\'ralmoqda...'; }
+    // Server telefondan yangi nuqta kelishini 30 soniyagacha kutadi.
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Telefondan olinmoqda…'; }
+    const proTaklif = document.getElementById('proOfferBox');
+    if (proTaklif) proTaklif.classList.add('hidden');
     try {
         const resp = await fetch(QALQON_BOT_FN, {
             method: 'POST',
@@ -1247,7 +1250,8 @@ async function requestChildLocation() {
         });
         const data = await resp.json();
 
-        if (resp.status === 402 || data.upgradeRequired) {
+        // Faqat haqiqiy tarif chegarasi. "Biroz kuting" javobi Pro taklifi emas.
+        if (data.upgradeRequired) {
             renderQuotaBadge(0, data.plan || 'free');
             showProOffer(data.error || 'Bu imkoniyat Pro tarifda mavjud.');
             return;
@@ -1295,7 +1299,9 @@ async function requestChildLocation() {
                     : "") +
                   "Bundan keyin farzandingiz botdagi o'z panelini har ochganda joylashuvi avtomatik saqlanadi.");
         }
-        if (data.location && data.asked && tg && tg.showAlert) {
+        if (data.location && data.telefon && !data.yangi) {
+            alert("Telefon hali javob bermadi — internetsiz yoki o'chiq bo'lishi mumkin. Xaritada so'nggi ma'lum joy ko'rsatildi.");
+        } else if (data.location && data.asked && !data.telefon && tg && tg.showAlert) {
             tg.showAlert("📨 Farzandingizga so'rov yuborildi. Hozir ko'rinib turgani — so'nggi ma'lum joy; yangisi kelganda bot xabar beradi.");
         }
     } catch (e) {
@@ -4039,7 +4045,7 @@ function renderActiveChild() {
 }
 
 // ============================================================================
-// 7. GEMINI AI TIZIMI (CHAT, FOTO, OVOZ VA REELS TAHLILI)
+// 7. AI TIZIMI (CHAT, FOTO, OVOZ VA REELS TAHLILI)
 // ============================================================================
 function handleImageSelected(event) {
     handleImageUpload(event);
@@ -5155,7 +5161,7 @@ async function renderReferral() {
         if (sub) {
             sub.textContent = isChild
                 ? `Do'sting qo'shilsa — oilangga ${d.bonusDays} kun bepul Pro`
-                : `Chaqirgan oilangiz qo'shilsa — ikkalangizga ham ${d.bonusDays} kun Pro`;
+                : `Chaqirgan oilangiz farzandini ulasa — ikkalangizga ham ${d.bonusDays} kun Pro`;
         }
         if (stats) {
             // "Kutilmoqda" ni ham ko'rsatamiz: odam havolani yuborgan-u,
@@ -5163,7 +5169,7 @@ async function renderReferral() {
             // tuyulmasligi kerak.
             const parts = [];
             parts.push(`✅ Qo'shilgan: <b>${d.joined}</b>`);
-            if (d.pending > 0) parts.push(`⏳ Tasdiq kutmoqda: <b>${d.pending}</b>`);
+            if (d.pending > 0) parts.push(`⏳ Hali farzandini ulamagan: <b>${d.pending}</b>`);
             if (d.daysEarned > 0) parts.push(`⭐️ Yig'ilgan: <b>${d.daysEarned} kun Pro</b>`);
             stats.innerHTML = parts.join(' &nbsp;·&nbsp; ');
         }
@@ -6190,6 +6196,7 @@ function openSubpage(subpageId) {
     // Android kodi ro'yxati har safar yangi ochilganda yangilanadi — shu
     // orasida yangi farzand qo'shilgan bo'lishi mumkin.
     if (subpageId === 'modal-add-child') fillAndroidChildPicker();
+    if (subpageId === 'modal-about' && window.qalqonSavollar) window.qalqonSavollar();
     if (subpageId === 'modal-app-stats') renderAppStats();
     if (subpageId === 'modal-security') renderSecurity();
     if (subpageId === 'modal-my-family') renderMyFamily();
@@ -6744,6 +6751,15 @@ function handleCompleteParentOnboarding() {
                 : "✅ Oila ma'lumotlari yangilandi. Profilingiz allaqachon tasdiqlangan — adminga qayta so'rov yuborilmadi.");
             return;
         }
+        // Yangi oila darhol tasdiqlanadi (server). Ilgari baribir "tasdiqni kuting,
+        // demo rejimda davom eting" oynasi chiqib, odam birinchi qadamda ketib
+        // qolardi. Endi keyingi haqiqiy qadam — farzandni ulash ochiladi.
+        if (data && data.approved) {
+            localStorage.setItem('auth_status', 'approved');
+            if (typeof window.qalqonUlashOch === 'function') window.qalqonUlashOch();
+            else alert(isRu ? "✅ Готово! Теперь подключите ребёнка." : "✅ Tayyor! Endi farzandingizni ulang.");
+            return;
+        }
         const pendingOverlay = document.getElementById('pendingApprovalOverlay');
         if (pendingOverlay) pendingOverlay.classList.remove('hidden');
         alert(isRu
@@ -7182,7 +7198,7 @@ async function renderMyFamily() {
         planEl.textContent = plan.plan === 'pro'
             ? 'Pro — cheklovsiz'
             : 'Bepul' + (typeof plan.remaining === 'number' && plan.remaining >= 0
-                ? ' · ' + plan.remaining + ' ta joylashuv so\'rovi qoldi' + (plan.windowHours ? ' (' + plan.windowHours + ' soat ichida)' : '')
+                ? ' · ' + plan.remaining + ' ta joylashuv so\'rovi qoldi' + ' (bugun)'
                 : '');
     }
 }

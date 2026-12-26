@@ -361,51 +361,182 @@ async function qoralamaYubor(chatId: number | string, draftId: number, matn: str
   } catch { /* animatsiya ixtiyoriy */ }
 }
 
-/**
- * Gemini streamGenerateContent?alt=sse javobini o'qiydi. Har yangi bo'lakda
- * shu paytgacha yig'ilgan to'liq matn bilan onMatn chaqiriladi. Natija —
- * oddiy generateContent javobi ko'rinishida (bitta candidates[0]), shuning
- * uchun quyidagi kod (filtr, bo'sh javob, sarf hisobi) o'zgarmaydi.
- */
-async function geminiOqimniOqi(res: Response, onMatn: (matn: string) => Promise<void>): Promise<any> {
-  const reader = res.body!.getReader();
-  const dec = new TextDecoder();
-  let bufer = "";
-  let matn = "";
-  let finishReason: string | undefined;
-  let usageMetadata: any;
-  let promptFeedback: any;
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    bufer += dec.decode(value, { stream: true });
-    let i;
-    while ((i = bufer.indexOf("\n")) >= 0) {
-      const qator = bufer.slice(0, i).trim();
-      bufer = bufer.slice(i + 1);
-      if (!qator.startsWith("data:")) continue;
-      let j: any;
-      try { j = JSON.parse(qator.slice(5).trim()); } catch { continue; }
-      if (j.usageMetadata) usageMetadata = j.usageMetadata;
-      if (j.promptFeedback) promptFeedback = j.promptFeedback;
-      const c = j.candidates?.[0];
-      if (c?.finishReason) finishReason = c.finishReason;
-      const yangi = (c?.content?.parts || [])
-        .filter((p: any) => p && typeof p.text === "string" && p.thought !== true)
-        .map((p: any) => p.text)
-        .join("");
-      if (yangi) {
-        matn += yangi;
-        await onMatn(matn);
-      }
-    }
-  }
+// ============================================================================
+// CLAUDE (Anthropic) — barcha AI chaqiruvlari shu bitta joydan o'tadi
+// (2026-12-23, ilgari Gemini edi: Google shartlari 18 yoshgacha bo'lganlar
+// uchun mo'ljallangan ilovada Gemini API'ni taqiqlaydi).
+//
+// Sekretlar: ANTHROPIC_API_KEY (shart), CLAUDE_MODEL (ixtiyoriy).
+// Kalit faqat sarlavhada ketadi: URL'da emas, logga ham yozilmaydi.
+// Haiku 5.5 temperature/top_p qabul qilmaydi; "o'ylash" tokenlari max_tokens
+// ichiga kiradi, shuning uchun chegaralar javobning o'zidan kattaroq.
+// ============================================================================
+const CLAUDE_URL = "https://api.anthropic.com/v1/messages";
+
+function aiKalit(): string {
+  return Deno.env.get("ANTHROPIC_API_KEY") || "";
+}
+function aiModel(): string {
+  return Deno.env.get("CLAUDE_MODEL") || "claude-haiku-5-5";
+}
+
+type AiSorov = {
+  tur: string; // faqat AI_USAGE hisobi uchun: tutor, parent_chat, viktorina...
+  tizim?: string; // o'zgarmas ko'rsatma — keshlanadi
+  tizimQoshimcha?: string; // shu savolga xos qism (darslik matni) — keshlanmaydi
+  xabarlar: Array<{ role: "user" | "assistant"; content: any }>;
+  maxToken: number;
+  sxema?: Record<string, unknown>; // berilsa — javob aynan shu JSON ko'rinishida
+};
+type AiJavob = {
+  matn: string;
+  rad: boolean; // model xavfsizlik sababli javob bermadi
+  sabab: string | null; // stop_reason
+  xato: string | null; // faqat server logi uchun, mijozga qaytarilmaydi
+  kalitXatosi: boolean; // kalit yoki to'lov — "band" emas, admin aralashishi kerak
+};
+
+function claudeTanasi(q: AiSorov, oqim: boolean): string {
+  const tizim: any[] = [];
+  if (q.tizim) tizim.push({ type: "text", text: q.tizim, cache_control: { type: "ephemeral" } });
+  if (q.tizimQoshimcha) tizim.push({ type: "text", text: q.tizimQoshimcha });
+  return JSON.stringify({
+    model: aiModel(),
+    max_tokens: q.maxToken,
+    ...(tizim.length ? { system: tizim } : {}),
+    messages: q.xabarlar,
+    output_config: {
+      effort: "low",
+      ...(q.sxema ? { format: { type: "json_schema", schema: q.sxema } } : {}),
+    },
+    ...(oqim ? { stream: true } : {}),
+  });
+}
+
+function claudeXatosi(status: number, tur: string, matn: string): AiJavob {
   return {
-    candidates: [{ content: { parts: [{ text: matn }] }, finishReason }],
-    usageMetadata,
-    promptFeedback,
+    matn: "", rad: false, sabab: null,
+    xato: `HTTP ${status} ${tur}: ${matn}`.slice(0, 300),
+    kalitXatosi: [401, 402, 403, 404].includes(status) || /credit balance|billing/i.test(tur + " " + matn),
   };
 }
+
+function aiSarfLog(tur: string, u: any): void {
+  if (!u) return;
+  console.log("AI_USAGE " + JSON.stringify({
+    kind: tur, model: aiModel(),
+    in: u.input_tokens || 0, out: u.output_tokens || 0,
+    kesh_oqildi: u.cache_read_input_tokens || 0, kesh_yozildi: u.cache_creation_input_tokens || 0,
+  }));
+}
+
+/**
+ * Claude'dan javob oladi. onMatn berilsa — oqim bilan: har yangi bo'lakda shu
+ * paytgacha yig'ilgan to'liq matn beriladi. Hech qachon xato otmaydi.
+ */
+async function claudeSora(q: AiSorov, onMatn?: (matn: string) => Promise<void>): Promise<AiJavob> {
+  const kalit = aiKalit();
+  if (!kalit) return claudeXatosi(401, "kalit", "ANTHROPIC_API_KEY sozlanmagan");
+  const chaqir = () => fetch(CLAUDE_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": kalit, "anthropic-version": "2026-10-21" },
+    body: claudeTanasi(q, !!onMatn),
+    signal: AbortSignal.timeout(50_000),
+  });
+  try {
+    let res = await chaqir();
+    // Band (429, 5xx, 529) — bir marta qayta urinamiz: bu vaqtinchalik.
+    if (res.status === 429 || res.status >= 500) {
+      await res.body?.cancel().catch(() => {});
+      await new Promise((r) => setTimeout(r, 1500));
+      res = await chaqir();
+    }
+    if (!res.ok) {
+      const j: any = await res.json().catch(() => null);
+      return claudeXatosi(res.status, String(j?.error?.type || ""), String(j?.error?.message || ""));
+    }
+
+    if (!onMatn) {
+      const j: any = await res.json();
+      aiSarfLog(q.tur, j.usage);
+      const matn = (j.content || []).filter((b: any) => b?.type === "text").map((b: any) => b.text || "").join("");
+      const rad = j.stop_reason === "refusal";
+      return { matn: rad ? "" : matn, rad, sabab: j.stop_reason || null, xato: null, kalitXatosi: false };
+    }
+
+    const reader = res.body!.getReader();
+    const dec = new TextDecoder();
+    const sarf: any = {};
+    let bufer = "", matn = "", sabab: string | null = null, tugadi = false;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      bufer += dec.decode(value, { stream: true });
+      let i;
+      while ((i = bufer.indexOf("\n")) >= 0) {
+        const qator = bufer.slice(0, i).trim();
+        bufer = bufer.slice(i + 1);
+        if (!qator.startsWith("data:")) continue;
+        let j: any;
+        try { j = JSON.parse(qator.slice(5).trim()); } catch { continue; }
+        if (j.type === "message_start") Object.assign(sarf, j.message?.usage);
+        else if (j.type === "content_block_delta" && j.delta?.type === "text_delta") {
+          matn += j.delta.text || "";
+          await onMatn(matn);
+        } else if (j.type === "message_delta") {
+          sabab = j.delta?.stop_reason || sabab;
+          Object.assign(sarf, j.usage);
+        } else if (j.type === "message_stop") tugadi = true;
+        else if (j.type === "error") {
+          return claudeXatosi(500, String(j.error?.type || "oqim"), String(j.error?.message || ""));
+        }
+      }
+    }
+    // Aloqa o'rtada uzilsa — yarim javobni to'liq deb ko'rsatmaymiz.
+    if (!tugadi) return claudeXatosi(500, "oqim", "javob tugamay uzildi");
+    aiSarfLog(q.tur, sarf);
+    const rad = sabab === "refusal";
+    return { matn: rad ? "" : matn, rad, sabab, xato: null, kalitXatosi: false };
+  } catch (e) {
+    return claudeXatosi(0, "tarmoq", e instanceof Error ? e.name : "xato");
+  }
+}
+
+/**
+ * Rasm turini NOMIDAN emas, ichidan aniqlaydi: Claude e'lon qilingan tur
+ * haqiqiysiga mos kelmasa rad etadi, telefonlar esa ko'pincha adashadi.
+ * HEIC kabi qo'llab-quvvatlanmaydigan turda — null.
+ */
+function rasmTuri(b64: string): string | null {
+  if (b64.startsWith("/9j/")) return "image/jpeg";
+  if (b64.startsWith("iVBORw0KGgo")) return "image/png";
+  if (b64.startsWith("R0lGOD")) return "image/gif";
+  if (b64.startsWith("UklGR") && atob(b64.slice(0, 16)).slice(8, 12) === "WEBP") return "image/webp";
+  return null;
+}
+
+/** Viktorina va fokus savollari uchun JSON shakli. */
+const SAVOLLAR_SXEMASI = {
+  type: "object",
+  additionalProperties: false,
+  required: ["questions"],
+  properties: {
+    questions: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["q", "a", "c", "why"],
+        properties: {
+          q: { type: "string" },
+          a: { type: "array", items: { type: "string" } },
+          c: { type: "integer", enum: [0, 1, 2, 3] },
+          why: { type: "string" },
+        },
+      },
+    },
+  },
+};
 
 /**
  * Bot ichidan Mini App so'rovlarini (masalan ai_tutor_chat) qayta ishlatish
@@ -475,19 +606,13 @@ async function botAiDost(msg: any, lang: string): Promise<void> {
     }
     payload.image = "data:image/jpeg;base64," + b64;
   }
-  const ovoz = msg.voice || msg.audio;
-  if (ovoz) {
-    if ((ovoz.duration || 0) > 60) {
-      await sendMessage(chatId, ru ? "⚠️ Голосовое до 1 минуты." : "⚠️ Ovozli savol 1 daqiqagacha bo'lsin.");
-      return;
-    }
-    const b64 = await telegramFaylBase64(ovoz.file_id, 2_500_000);
-    if (!b64) {
-      await sendMessage(chatId, ru ? "⚠️ Не удалось получить голосовое." : "⚠️ Ovozli xabarni olib bo'lmadi, qayta yubor.");
-      return;
-    }
-    const mime = String(ovoz.mime_type || "audio/ogg").replace("audio/opus", "audio/ogg");
-    payload.audio = `data:${mime};base64,${b64}`;
+  // Ovozli savol vaqtincha yopiq (2026-12-23): Claude ovoz qabul qilmaydi,
+  // ovozni matnga aylantiruvchi xizmat keyin ulanadi. Limit kuymaydi.
+  if (msg.voice || msg.audio) {
+    await sendMessage(chatId, ru
+      ? "🎙 Голосовые вопросы пока не работают. Напиши вопрос текстом или пришли фото задания."
+      : "🎙 Ovozli savol hozircha ishlamaydi. Savolingni yozib yubor yoki mashqni suratga olib tashla.");
+    return;
   }
 
   const ichki = new Request("https://ichki/ai", {
@@ -1328,6 +1453,8 @@ async function issueDeviceToken(o: {
     source: "android_parental_guard",
   });
 
+  await payReferralReward(o.familyCode);
+
   const ism = o.childName || "Farzand";
   await logSecurityEvent(o.familyCode, "device_paired", `child:${o.childId}`, {
     childName: ism,
@@ -1356,9 +1483,9 @@ async function issueDeviceToken(o: {
 //  · din — javob berilmaydi (diniy talqin, ibodat, fatvo, oqimlar);
 //  · O'zbekiston siyosati — javob berilmaydi;
 //  · jahon geosiyosati — faqat ilmiy-ta'limiy, betaraf tushuncha.
-// Ko'rsatma bilan birga Gemini'ning o'z xavfsizlik filtrlari ham yoqiladi:
-// ko'rsatmani "o'yin qilaylik" kabi hiylalar bilan aylanib o'tishga
-// urinishsa ham, nomaqbul javob filtrdan o'tmaydi.
+// Ko'rsatmadan tashqari Claude'ning o'z himoyasi ham bor (stop_reason
+// "refusal"): ko'rsatmani "o'yin qilaylik" kabi hiylalar bilan aylanib o'tishga
+// urinishsa ham, nomaqbul so'rov rad etiladi.
 // ============================================================================
 const AI_MAVZU_CHEGARALARI =
   `\n\nTAQIQLANGAN MAVZULAR — qat'iy, istisnosiz:\n` +
@@ -1413,22 +1540,6 @@ function latexTozala(matn: string): string {
 }
 
 /**
- * Gemini xavfsizlik filtrlari. "BLOCK_LOW_AND_ABOVE" sinovda oddiy tarix
- * savolini ham to'sdi ("Amir Temur qaysi asrda yashagan?" — 2026-10-19),
- * shuning uchun o'rtacha daraja: mavzularni ko'rsatma to'xtatadi, filtr esa
- * zo'ravonlik, kattalar mazmuni va xavfli ko'rsatmalarga qarshi qo'shimcha qavat.
- */
-function aiFiltrlar() {
-  const daraja = "BLOCK_MEDIUM_AND_ABOVE";
-  return [
-    "HARM_CATEGORY_HARASSMENT",
-    "HARM_CATEGORY_HATE_SPEECH",
-    "HARM_CATEGORY_SEXUALLY_EXPLICIT",
-    "HARM_CATEGORY_DANGEROUS_CONTENT",
-  ].map((category) => ({ category, threshold: daraja }));
-}
-
-/**
  * AI kaliti ishlamay qoldi (bloklangan, to'lov to'xtagan) — adminga xabar.
  * Har bir bola savolida emas, 6 soatda bir marta: belgi join_attempts'da
  * saqlanadi, chunki funksiya nusxalari tez-tez qayta ishga tushadi va
@@ -1446,9 +1557,9 @@ async function aiDownAlert(model: string, reason: string): Promise<void> {
   await notifyAdmins(
     `🚨 <b>AI do'st ishlamayapti</b>\n\n` +
       `<b>Model:</b> ${tgEsc(model)}\n` +
-      `<b>Google javobi:</b> <code>${tgEsc(reason.slice(0, 200))}</code>\n\n` +
+      `<b>Sabab:</b> <code>${tgEsc(reason.slice(0, 200))}</code>\n\n` +
       `Bolalar savol bersa, "vaqtincha ishlamayapti" xabarini ko'rmoqda. ` +
-      `Odatda sabab — Gemini kalitining to'lov hisobi (aistudio.google.com → Billing). ` +
+      `Odatda sabab — Anthropic hisobida mablag' tugagan yoki kalit noto'g'ri (platform.claude.com → Billing, Supabase sekreti ANTHROPIC_API_KEY). ` +
       `Keyingi eslatma 6 soatdan keyin.`
   );
 }
@@ -1466,8 +1577,10 @@ function unauthorized(detail: string): Response {
  */
 /** Rate-limit kaliti: proksi orqasidagi haqiqiy IP (bo'lmasa zaxira qiymat). */
 function clientKey(req: Request): string {
+  // cf-connecting-ip ni Cloudflare o'zi yozadi. x-forwarded-for ning birinchi
+  // qiymatini esa so'rov yuboruvchi ham yozishi mumkin — u faqat zaxira.
   const xff = req.headers.get("x-forwarded-for") || "";
-  return (xff.split(",")[0] || req.headers.get("cf-connecting-ip") || "unknown").trim();
+  return (req.headers.get("cf-connecting-ip") || xff.split(",")[0] || "unknown").trim();
 }
 
 async function joinRateLimited(actorKey: string): Promise<boolean> {
@@ -1480,6 +1593,100 @@ async function joinRateLimited(actorKey: string): Promise<boolean> {
     .gte("created_at", since)
     .limit(11);
   return !!(data && data.length >= 10);
+}
+
+/**
+ * Pullik yoki suiiste'mol qilinadigan amal uchun joy band qiladi.
+ *
+ * Avval yozadi, KEYIN sanaydi. "Avval sana, keyin yoz" tartibida bir vaqtda
+ * kelgan 80 ta so'rovning hammasi "hali 0 ta" deb ko'rib o'tib ketardi
+ * (5-pentest, sinov 52). Chegaradan oshgan yozuv darhol o'chiriladi —
+ * rad etilgan urinish keyingi hisobni uzaytirmasin.
+ * Baza yozmasa — ruxsat yo'q: bu yerda xato pul turadi.
+ */
+async function sarfBandla(
+  kalit: string,
+  familyCode: string,
+  chegaralar: Array<{ dan: string; max: number }>
+): Promise<{ ok: boolean; id: string | null; soni: number }> {
+  if (!db) return { ok: false, id: null, soni: 0 };
+  const { data, error } = await db.from("join_attempts")
+    .insert({ actor_key: kalit, family_code: familyCode, succeeded: true }).select("id, created_at").limit(1);
+  const id = data && data[0] ? String(data[0].id) : null;
+  if (error || !id) {
+    console.error("sarfBandla:", kalit, error?.message);
+    return { ok: false, id: null, soni: 0 };
+  }
+  let soni = 0;
+  for (const c of chegaralar) {
+    // Faqat o'zidan oldingilar sanaladi: bir vaqtda 80 ta kelsa, birinchi
+    // "max" tasi o'tadi, qolgani rad etiladi (hammasi emas).
+    soni = await sarfSoni(kalit, c.dan, data![0].created_at);
+    if (soni > c.max) {
+      await sarfQaytar(id);
+      return { ok: false, id: null, soni: soni - 1 };
+    }
+  }
+  return { ok: true, id, soni };
+}
+
+async function sarfSoni(kalit: string, dan: string, gacha?: string): Promise<number> {
+  if (!db) return 0;
+  let q = db.from("join_attempts")
+    .select("id", { count: "exact", head: true }).eq("actor_key", kalit).gte("created_at", dan);
+  if (gacha) q = q.lte("created_at", gacha);
+  const { count, error } = await q;
+  if (error) {
+    console.error("sarfSoni:", kalit, error.message);
+    return Number.MAX_SAFE_INTEGER;
+  }
+  return count || 0;
+}
+
+async function sarfQaytar(id: string | null): Promise<void> {
+  if (db && id) await db.from("join_attempts").delete().eq("id", id);
+}
+
+const hisobotKesh = new Map<string, { until: number; h: any }>();
+const soatOldin = () => new Date(Date.now() - 3600000).toISOString();
+
+// Butun loyihaning kunlik AI chaqiruvlari. Har bir hisobning o'z chegarasi
+// bor, lekin ko'p soxta hisob ochib ham byudjetni yeb bo'lmasin.
+// O'zgartirish: Supabase sekreti AI_KUNLIK_JAMI.
+const AI_JAMI_STANDART = 3000;
+async function aiJamiBandla(): Promise<{ ok: boolean; id: string | null }> {
+  const n = Number(Deno.env.get("AI_KUNLIK_JAMI"));
+  const max = Number.isFinite(n) && n > 0 ? n : AI_JAMI_STANDART;
+  const b = await sarfBandla("ai-jami", "", [{ dan: tashkentDayStartISO(), max }]);
+  if (!b.ok) await aiDownAlert("hammasi", `Loyihaning kunlik AI chegarasi tugadi (${max}). Sekret: AI_KUNLIK_JAMI`);
+  return b;
+}
+
+/**
+ * AI hisobi kimniki. Ilgari faqat Telegram ID bo'yicha yuritilardi: Android
+ * qurilma va faqat Google bilan kirgan ota-onada u 0 bo'lib, chegara UMUMAN
+ * ishlamasdi. Telegramli farzandning telefoni ham o'sha Telegram hisobiga
+ * yoziladi — ikki joydan ikki barobar savol olib bo'lmaydi.
+ */
+async function aiEgasi(actor: Actor): Promise<{ who: number; kalit: string; familyCode: string; childId: string | null }> {
+  const familyCode = await resolveActorFamily(actor);
+  if (actor.kind === "device") {
+    const m = /^tg_(\d+)$/.exec(actor.childId);
+    const who = m ? Number(m[1]) : 0;
+    return { who, kalit: who ? `ai:${who}` : `ai:${familyCode}:${actor.childId}`, familyCode, childId: actor.childId };
+  }
+  const who = actor.telegramId > 0 ? actor.telegramId : 0;
+  const farzand = who ? await isPairedChild(who) : false;
+  return { who, kalit: who ? `ai:${who}` : `ai:${familyCode}:ota-ona`, familyCode, childId: farzand ? "tg_" + who : null };
+}
+
+/** Bugun ishlatilgan savollar soni. */
+async function aiBugun(e: { who: number; kalit: string }): Promise<number> {
+  if (!db) return 0;
+  if (!e.who) return await sarfSoni(e.kalit, tashkentDayStartISO());
+  const { count } = await db.from("ai_chat_messages").select("id", { count: "exact", head: true })
+    .eq("telegram_id", e.who).eq("role", "user").gte("created_at", new Date(tashkentDayStartISO()).toISOString());
+  return count || 0;
 }
 
 async function recordJoinAttempt(
@@ -1588,8 +1795,8 @@ async function clearEntryState(actorKey: string): Promise<void> {
 // ============================================================================
 // TARIF VA LOKATSIYA KVOTASI
 //
-// BEPUL  — 1 ta farzand, siljuvchi 48 soat ichida 2 ta lokatsiya so'rovi.
-// PRO    — o'sha oynadagi 3-so'rovdan va 2-farzandning har qanday
+// BEPUL  — 1 ta farzand, kuniga 2 ta lokatsiya so'rovi (Toshkent kuni).
+// PRO    — o'sha kundagi 3-so'rovdan va 2-farzandning har qanday
 //          so'rovidan boshlab talab qilinadi.
 //
 // Kvota SERVERDA hisoblanadi. Mijozda hisoblansa, Mini App'ning kodini
@@ -1613,8 +1820,8 @@ const PRO_LIVE_HOURS = 8;
 
 // AI do'st uchun kunlik savollar soni.
 //
-// 2026-10-06: 30 dan 20 ga tushirildi. Hisob ko'rsatdiki, gemini-3.6-flash
-// da bitta savol ~$0.004 turadi (model "o'ylash" tokenlari chiqish narxida
+// 2026-10-06: 30 dan 20 ga tushirildi. Hisob ko'rsatdiki, o'sha paytdagi model
+// (Gemini) da bitta savol ~$0.004 turadi (model "o'ylash" tokenlari chiqish narxida
 // hisoblanadi), ya'ni kuniga 30 ta savol beradigan bola oyiga ~$3.4 —
 // hozirgi Pro narxidan qimmat. Arzonroq model (3.1 Flash-Lite) sinovdan
 // o'tguncha chegara vaqtincha 20 ta. Haqiqiy sarf "AI_USAGE" log qatorlarida
@@ -1624,7 +1831,9 @@ const PRO_LIVE_HOURS = 8;
 // byudjetni yeb qo'yishi mumkin.
 const AI_FREE_DAILY = 20;
 // 200 ta amalda hech kim ishlatmaydigan va xarajatni oshiradigan son edi.
-const AI_PRO_DAILY = 60;
+const AI_PRO_DAILY = 40; // 2026-12-23, egasi qarori (60 edi)
+const AI_VIKTORINA_KUNLIK = 10;
+const AI_HISOBOT_KUNLIK = 3;
 
 /**
  * Doimiy bepul Pro beriladigan hisoblar.
@@ -1707,13 +1916,14 @@ async function freeSlotChildId(familyCode: string): Promise<string | null> {
   return data && data[0] ? data[0].child_id : null;
 }
 
-/** Oxirgi 48 soatda shu farzand uchun nechta so'rov bo'lgan. */
+/** Bugun shu farzand uchun nechta so'rov bo'lgan. */
 async function locationRequestsInWindow(
   familyCode: string,
   childId: string
 ): Promise<number> {
   if (!db) return 0;
-  const since = new Date(Date.now() - FREE_WINDOW_HOURS * 3600 * 1000).toISOString();
+  // "Kuniga 2 ta" — Toshkent kuni bo'yicha: yarim tunda yangilanadi.
+  const since = new Date(tashkentDayStartISO()).toISOString();
   const { data } = await db
     .from("location_requests")
     .select("id")
@@ -1740,10 +1950,10 @@ async function evaluateLocationQuota(
   upgradeRequired: boolean;
   resetInHours: number;
 }> {
-  // 2026-12-10, egasi qarori: "Hozir qayerda?" HAMMA uchun cheklovsiz va
-  // bepul (Telegram xabari va FCM tekin; server chaqiruvi Supabase'ning
-  // bepul chegarasiga sig'adi). Kunlik son yo'q — faqat SPAMGA qarshi
-  // oraliq: bitta farzandga 2 daqiqada bir marta. Sababi pul emas: har
+  // 2026-12-23, egasi qarori: bepul tarifda KUNIGA 2 marta, Pro'da
+  // cheklovsiz (server so'rovlarini kamaytirish uchun; 12-10 dagi "hammaga
+  // cheklovsiz" bekor qilindi). Bepul davrda hamma Pro — chegara ishlamaydi.
+  // Ikkala tarifda ham SPAMGA qarshi oraliq bor: 2 daqiqada bir marta. Har
   // so'rov farzandga Telegram xabari / telefoniga buyruq yuboradi, ketma-ket
   // bosish bolani bezovta qiladi va batareyani yeydi.
   const plan = await getPlan(familyCode);
@@ -1778,7 +1988,26 @@ async function evaluateLocationQuota(
       resetInHours: 0,
     };
   }
-  return { allowed: true, plan, reason: "Cheklovsiz", remaining: -1, upgradeRequired: false, resetInHours: 0 };
+  if (plan === "pro") {
+    return { allowed: true, plan, reason: "Cheklovsiz", remaining: -1, upgradeRequired: false, resetInHours: 0 };
+  }
+  const ishlatildi = await locationRequestsInWindow(familyCode, childId);
+  const yangilanish = Math.max(1, Math.ceil(
+    (Date.parse(tashkentDayStartISO()) + 86400000 - Date.now()) / 3600000));
+  if (ishlatildi >= FREE_LOCATION_REQUESTS) {
+    return {
+      allowed: false,
+      plan,
+      reason: `Bugungi ${FREE_LOCATION_REQUESTS} ta bepul so'rov ishlatildi. Ertaga yana ochiladi, Pro tarifda cheklov yo'q.`,
+      remaining: 0,
+      upgradeRequired: true,
+      resetInHours: yangilanish,
+    };
+  }
+  return {
+    allowed: true, plan, reason: "", remaining: FREE_LOCATION_REQUESTS - ishlatildi,
+    upgradeRequired: false, resetInHours: yangilanish,
+  };
 }
 
 const SORASH_ORALIGI_MS = 2 * 60 * 1000;
@@ -1917,6 +2146,42 @@ async function geoXabar(
 }
 
 /**
+ * Telefon internetsiz qolganda yig'ilgan nuqtalarni bitta so'rovda qabul
+ * qiladi (ko'pi bilan 60 ta, 24 soatgacha). Vaqti yaroqsiz nuqta "hozir" deb
+ * yozilmaydi — tashlanadi. Qayta yuborilgan nuqta ikki marta yozilmaydi.
+ * Natija: qabul qilingan nuqtalar soni; -1 — bazaga yozilmadi, telefon saqlab tursin.
+ */
+async function oflaynNuqtalar(familyCode: string, childId: string, raw: unknown): Promise<number> {
+  if (!db || !Array.isArray(raw) || !raw.length) return 0;
+  const hozir = Date.now();
+  const vaqtlar = new Set<number>();
+  const qatorlar = raw.slice(0, 60).flatMap((x: any) => {
+    const lat = Number(x?.lat), lng = Number(x?.lng), ms = Number(x?.recordedAt);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return [];
+    if (!Number.isFinite(ms) || ms > hozir + 60_000 || ms < hozir - 24 * 3600_000 || vaqtlar.has(ms)) return [];
+    vaqtlar.add(ms);
+    return [{
+      family_code: familyCode, child_id: childId, lat, lng,
+      accuracy_m: Number(x.accuracyM) || null, recorded_at: new Date(ms).toISOString(),
+    }];
+  });
+  if (!qatorlar.length) return 0;
+  const { data: bor } = await db.from("location_pings").select("recorded_at")
+    .eq("family_code", familyCode).eq("child_id", childId)
+    .gte("recorded_at", new Date(Math.min(...vaqtlar)).toISOString()).limit(1000);
+  const borlar = new Set((bor || []).map((b: any) => new Date(b.recorded_at).getTime()));
+  const yangi = qatorlar.filter((q) => !borlar.has(new Date(q.recorded_at).getTime()));
+  if (yangi.length) {
+    const { error } = await db.from("location_pings").insert(yangi);
+    if (error) {
+      console.error("oflaynNuqtalar:", error.message);
+      return -1;
+    }
+  }
+  return qatorlar.length;
+}
+
+/**
  * Yangi joylashuv kelganda xavfsiz hududlarni tekshiradi va kerak bo'lsa
  * ogohlantirish yozadi.
  *
@@ -1929,7 +2194,9 @@ async function evaluateGeofences(
   childId: string,
   lat: number,
   lng: number,
-  accuracyM?: number | null
+  accuracyM?: number | null,
+  // Bitta nuqta yetmay qolsa, telefondan darhol ikkinchisini so'raymiz.
+  holat?: { tasdiqKerak?: boolean },
 ): Promise<Array<{ zone: string; type: string; message: string }>> {
   if (!db) return [];
 
@@ -2031,7 +2298,7 @@ async function evaluateGeofences(
         const pYaroqli = !!p && (!Number.isFinite(pAniq) || pAniq <= ANIQLIK_MAKSIMUM);
         const pIchkarida =
           pYaroqli && distanceMeters(p.lat, p.lng, z.center_lat, z.center_lng) <= z.radius_m;
-        if (!pIchkarida) continue;
+        if (!pIchkarida) { if (holat) holat.tasdiqKerak = true; continue; }
       }
     } else {
       // CHIQISH ikki o'lchov bilan tasdiqlanadi.
@@ -2052,7 +2319,7 @@ async function evaluateGeofences(
         if (aniqMi) return d > z.radius_m;
         return acc <= ANIQLIK_MAKSIMUM && d - acc > z.radius_m;
       };
-      if (!tashqarida(lat, lng, aniqlik)) continue;
+      if (!tashqarida(lat, lng, aniqlik)) { if (holat) holat.tasdiqKerak = true; continue; }
 
       // Aniq nuqta hududdan 1 km dan ham uzoqda bo'lsa — bu adashish emas:
       // Wi-Fi taxmini bunday sakramaydi, GPS esa o'zi aniq deyapti.
@@ -2066,7 +2333,7 @@ async function evaluateGeofences(
           // turamiz; chiqish haqiqiy bo'lsa, keyingi nuqtada tasdiqlanadi.
           // Faqat bitta istisno: hozirgi nuqta aniq, oldingisi esa noaniq
           // va hech narsani isbotlamaydi — unga ishonib kutib turmaymiz.
-          if (!tashqarida(p.lat, p.lng, pAniq) && !(ishonchli && !pIshonchli)) continue;
+          if (!tashqarida(p.lat, p.lng, pAniq) && !(ishonchli && !pIshonchli)) { if (holat) holat.tasdiqKerak = true; continue; }
         }
       }
     }
@@ -2320,6 +2587,43 @@ async function saytHisoboti(dan: Date, gacha: Date, sarlavha: string): Promise<s
 }
 
 /** Toshkent bo'yicha bugungi kun boshi (UTC Date). */
+/**
+ * O'sish voronkasi (/voronka, faqat admin): odamlar qaysi qadamda
+ * to'xtayapti. Faqat sonlar — ism, kod yoki joy chiqmaydi.
+ */
+async function voronkaHisoboti(): Promise<string> {
+  if (!db) return "⚠️ Baza ulanmagan.";
+  const dan = new Date(Date.now() - 30 * 86400000).toISOString();
+  const hafta = new Date(Date.now() - 7 * 86400000).toISOString();
+  const { data: regs } = await db.from("parent_registrations")
+    .select("family_code, referred_by_family_code, status, created_at").gte("created_at", dan)
+    .order("created_at", { ascending: false }).limit(300);
+  const oilalar = (regs || []).filter((x: any) => x.status !== "rejected");
+  let ulandi = 0, hudud = 0, faol = 0;
+  for (let i = 0; i < oilalar.length; i += 20) {
+    await Promise.all(oilalar.slice(i, i + 20).map(async (o: any) => {
+      const [k, z, p] = await Promise.all([
+        db!.from("child_pairings").select("child_id").eq("family_code", o.family_code).eq("is_active", true)
+          .not("child_id", "like", "invite\\_%").limit(1),
+        db!.from("geofence_zones").select("name").eq("family_code", o.family_code).limit(1),
+        db!.from("location_pings").select("recorded_at").eq("family_code", o.family_code).gte("recorded_at", hafta).limit(1),
+      ]);
+      if (k.data?.length) ulandi++;
+      if (z.data?.length) hudud++;
+      if (p.data?.length) faol++;
+    }));
+  }
+  const n = oilalar.length;
+  const f = (x: number) => `<b>${x}</b>` + (n ? ` (${Math.round((x / n) * 100)}%)` : "");
+  return `📈 <b>VORONKA — oxirgi 30 kun</b>\n\n` +
+    `1. Ro'yxatdan o'tdi: <b>${n}</b>${n >= 300 ? "+" : ""}\n` +
+    `2. Farzandini uladi: ${f(ulandi)}\n` +
+    `3. Uy yoki maktabni belgiladi: ${f(hudud)}\n` +
+    `4. Oxirgi 7 kunda joylashuv keldi: ${f(faol)}\n\n` +
+    `🎁 Taklif orqali kelgan: ${f(oilalar.filter((x: any) => x.referred_by_family_code).length)}\n\n` +
+    `<i>Eng katta tushish qaysi qadamda bo'lsa, avval o'shani tuzating.</i>`;
+}
+
 function toshkentKunBoshi(kunOldin = 0): Date {
   const t = new Date(Date.now() + 5 * 3600_000);
   t.setUTCHours(0, 0, 0, 0);
@@ -3231,6 +3535,22 @@ async function buildWhereReport(
   return { text: lines.join("\n"), keyboard: { inline_keyboard: rows } };
 }
 
+/** Telefondan yangi nuqta kelishini kutadi (standart 30 s gacha, har 2 s da qaraydi). */
+async function yangiNuqtaniKut(familyCode: string, childId: string): Promise<boolean> {
+  if (!db) return false;
+  const muddat = Number(Deno.env.get("JOY_KUTISH_MS") || 30000);
+  // Telefon 1-2 daqiqalik o'lchovni ham "hozirgi" deb yuboradi.
+  const dan = new Date(Date.now() - 2 * 60000).toISOString();
+  const tugash = Date.now() + muddat;
+  while (true) {
+    const { data } = await db.from("location_pings").select("recorded_at")
+      .eq("family_code", familyCode).eq("child_id", childId).gte("recorded_at", dan).limit(1);
+    if (data && data[0]) return true;
+    if (Date.now() + 2000 > tugash) return false;
+    await new Promise((res) => setTimeout(res, 2000));
+  }
+}
+
 /**
  * Bolaga "joylashuvingni yubor" xabarini yuboradi — kvota bilan.
  * Mini App (request_location) va bot tugmasi (askloc_) AYNAN shu yo'ldan
@@ -3248,8 +3568,9 @@ async function askChildForLocation(
   live: boolean;
   liveUntil: string | null;
   asked: boolean;
+  telefon: boolean; // buyruq farzand telefonidagi ilovaga yetdi
 }> {
-  const base = { live: false, liveUntil: null as string | null, asked: false };
+  const base = { live: false, liveUntil: null as string | null, asked: false, telefon: false };
   if (!db) return { ...base, status: 500, ok: false, error: "Baza ulanmagan" };
 
   // Bu farzand haqiqatan shu oilaga tegishlimi. Callback ma'lumotini qo'lda
@@ -3274,28 +3595,35 @@ async function askChildForLocation(
       : null;
   if (liveUntil) {
     return {
-      status: 200, ok: true, live: true, liveUntil, asked: false,
+      status: 200, ok: true, live: true, liveUntil, asked: false, telefon: false,
       quota: { allowed: true, plan: await getPlan(familyCode), remaining: -1, resetInHours: 0, reason: "", upgradeRequired: false },
     };
   }
 
   const q = await evaluateLocationQuota(familyCode, childId);
-  if (!q.allowed) return { ...base, status: 402, ok: false, error: q.reason, quota: q };
+  // 402 — faqat tarif chegarasi. "Biroz kuting" (2 daqiqalik oraliq) 429:
+  // ilgari u ham 402 edi va panel ota-onaga bekorga "Pro kerak" derdi.
+  if (!q.allowed) return { ...base, status: q.upgradeRequired ? 402 : 429, ok: false, error: q.reason, quota: q };
 
-  await db.from("location_requests").insert({
+  const { data: yozuv } = await db.from("location_requests").insert({
     family_code: familyCode,
     child_id: childId,
     requested_by_telegram_id: requestedByTelegramId,
     plan_at_request: q.plan,
-  });
+  }).select("id").limit(1);
 
   // Android ilovali farzand: telefon jim buyruq oladi va 15 daqiqani
   // kutmasdan hoziroq yangi nuqta yuboradi (2026-12-09).
-  const pushYetdi = !childId.startsWith("tg_")
-    ? (await sendDataPush(familyCode, [childId], { tur: "joy" })) > 0
-    : false;
+  // Telegram ID'li farzandning telefonida ham ilova bo'lishi mumkin: buyruq
+  // yetsa, bolani xabar bilan bezovta qilmaymiz.
+  const pushYetdi = (await sendDataPush(familyCode, [childId], { tur: "joy" })) > 0;
 
-  const askTgId = childId.startsWith("tg_") ? childId.slice(3) : null;
+  const askTgId = childId.startsWith("tg_") && !pushYetdi ? childId.slice(3) : null;
+  // Na telefonga, na Telegram'ga yetdi — ota-onaning bepul so'rovi kuymasin.
+  if (!pushYetdi && !askTgId && yozuv && yozuv[0]) {
+    await db.from("location_requests").delete().eq("id", yozuv[0].id);
+    q.remaining = q.remaining > 0 ? q.remaining + 1 : q.remaining; // handler 1 ta ayiradi
+  }
   if (askTgId) {
     await sendMessage(
       askTgId,
@@ -3310,7 +3638,7 @@ async function askChildForLocation(
       }
     );
   }
-  return { ...base, status: 200, ok: true, quota: q, asked: !!askTgId || pushYetdi };
+  return { ...base, status: 200, ok: true, quota: q, asked: !!askTgId || pushYetdi, telefon: pushYetdi };
 }
 
 async function notifyAdmins(
@@ -3389,11 +3717,6 @@ async function setFamilyApproval(
     }
   }
 
-  // Taklif mukofoti aynan shu paytda to'lanadi — oila haqiqiyligi admin
-  // tomonidan tasdiqlangandan keyin.
-  if (status === "approved") {
-    await payReferralReward(familyCode);
-  }
   return true;
 }
 
@@ -3840,7 +4163,10 @@ async function grantProDays(familyCode: string, days: number): Promise<string | 
 
   const now = Date.now();
   const current = row.plan_expires_at ? new Date(row.plan_expires_at).getTime() : 0;
-  const base = current > now ? current : now;
+  // Hamma uchun bepul davr tugamagan bo'lsa, kunlar uning USTIGA qo'shiladi:
+  // aks holda "+14 kun" bepul davr ichida o'tib ketib, sovg'a bo'sh chiqardi.
+  const bepul = bepulDavrTugashi();
+  const base = Math.max(current, now, bepul ? Date.parse(bepul) : 0);
   const until = new Date(base + days * 86400000).toISOString();
 
   const { error } = await db
@@ -3855,8 +4181,13 @@ async function grantProDays(familyCode: string, days: number): Promise<string | 
 }
 
 /**
- * Taklif mukofoti. Ataylab TASDIQLASH paytida beriladi, ro'yxatdan o'tishda
- * emas: aks holda soxta ro'yxatlar bilan cheksiz Pro yig'ish mumkin bo'lardi.
+ * Taklif mukofoti — taklif qilingan oila birinchi farzandini ULAGANDA.
+ *
+ * Ilgari admin "tasdiqlash" tugmasini bosganda berilardi. Oilalar avtomatik
+ * tasdiqlanadigan bo'lgach u tugma bosilmay qoldi va mukofot HECH KIMGA
+ * berilmadi. Ro'yxatdan o'tishning o'zi uchun berib ham bo'lmaydi: soxta
+ * ro'yxatlar bilan cheksiz Pro yig'ish mumkin. Farzandning ulanishi —
+ * oila haqiqiy ekanining belgisi.
  * referral_rewarded_at bir taklif uchun ikki marta to'lashning oldini oladi.
  */
 async function payReferralReward(familyCode: string): Promise<void> {
@@ -3878,14 +4209,18 @@ async function payReferralReward(familyCode: string): Promise<void> {
   const byChild = row.referred_via === "child" && !!row.referred_by_child_id;
   const days = byChild ? REFERRAL_BONUS_DAYS_CHILD : REFERRAL_BONUS_DAYS;
 
+  // Avval belgilaymiz: ikki farzand bir vaqtda ulansa, faqat biri to'laydi.
+  const { data: band } = await db
+    .from("parent_registrations")
+    .update({ referral_rewarded_at: new Date().toISOString() })
+    .eq("family_code", familyCode)
+    .is("referral_rewarded_at", null)
+    .select("family_code");
+  if (!band || !band.length) return;
+
   const inviterUntil = await grantProDays(inviter, days);
   if (!inviterUntil) return;
   await grantProDays(familyCode, days);
-
-  await db
-    .from("parent_registrations")
-    .update({ referral_rewarded_at: new Date().toISOString() })
-    .eq("family_code", familyCode);
 
   const until = new Date(inviterUntil).toLocaleDateString("uz-UZ");
 
@@ -3902,12 +4237,12 @@ async function payReferralReward(familyCode: string): Promise<void> {
     }
     await notifyFamilyParents(
       inviter,
-      `🎁 <b>Farzandingiz do'stini taklif qildi!</b>\n\nChaqirilgan oila ro'yxatdan o'tdi va tasdiqlandi.\n\n⭐️ <b>+${days} kun Pro</b> sizga qo'shildi (${until} gacha).`
+      `🎁 <b>Farzandingiz do'stini taklif qildi!</b>\n\nChaqirilgan oila farzandini uladi.\n\n⭐️ <b>+${days} kun Pro</b> sizga qo'shildi (${until} gacha).`
     );
   } else {
     await notifyFamilyParents(
       inviter,
-      `🎁 <b>Taklifingiz uchun rahmat!</b>\n\nSiz chaqirgan oila ro'yxatdan o'tdi va tasdiqlandi.\n\n⭐️ <b>+${days} kun Pro</b> sizga qo'shildi (${until} gacha).`
+      `🎁 <b>Taklifingiz uchun rahmat!</b>\n\nSiz chaqirgan oila farzandini uladi.\n\n⭐️ <b>+${days} kun Pro</b> sizga qo'shildi (${until} gacha).`
     );
   }
 
@@ -4130,9 +4465,10 @@ async function homeworkExerciseQuestions(familyCode: string, childId: string) {
   const rows = await textbookExercises(Number(hw.grade) || await childGrade(familyCode, childId), hw.subject, parseExerciseNumbers(hw.exercises));
   if (!rows.length) return null;
 
-  const apiKey = Deno.env.get("GEMINI_API_KEY") || "";
-  if (!apiKey) return null;
-  const model = Deno.env.get("GEMINI_MODEL") || "gemini-3.6-flash";
+  if (!aiKalit()) return null;
+  // Fokus kuniga 3 marta ball beradi — undan ortig'i tayyor savollar bilan.
+  const joy = await sarfBandla(`ai-fokus:${childId}`, familyCode, [{ dan: tashkentDayStartISO(), max: 5 }]);
+  if (!joy.ok || !(await aiJamiBandla()).ok) return null;
   const material = rows.map((r: any) => `${r.number}-mashq (${r.topic || ""}, ${r.page}-bet):\n${r.body}`).join("\n\n");
   const prompt =
     `Quyida ${hw.grade}-sinf "${hw.subject}" darsligidagi mashq(lar) matni bor. ` +
@@ -4142,16 +4478,18 @@ async function homeworkExerciseQuestions(familyCode: string, childId: string) {
     `- Savollar mashqni haqiqatan o'qib, bajargan bola javob bera oladigan bo'lsin ` +
     `(matndagi so'zlar, topshiriq nima ekani, misollar, qoidaning qo'llanishi).\n` +
     `- Matnda javobi yo'q savol yozma.\n` +
-    `- Faqat JSON massiv qaytar: [{"q":"savol","a":["v1","v2","v3","v4"],"c":to'g'ri indeks 0-3,"why":"bir jumla izoh"}]\n` +
+    `- Faqat JSON qaytar: {"questions":[{"q":"savol","a":["v1","v2","v3","v4"],"c":to'g'ri indeks 0-3,"why":"bir jumla izoh"}]}\n` +
     `- Hammasi o'zbek tilida, ${hw.grade}-sinf darajasida. LaTeX yozma.`;
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-      { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 4096 } }) },
-    );
-    const j = await res.json();
-    const txt = (j?.candidates?.[0]?.content?.parts || []).filter((p: any) => p?.text && p.thought !== true).map((p: any) => p.text).join("");
+    const j = await claudeSora({
+      tur: "fokus", xabarlar: [{ role: "user", content: prompt }], maxToken: 4096, sxema: SAVOLLAR_SXEMASI,
+    });
+    if (!j.matn) {
+      if (j.xato) console.error("Fokus savollari AI:", j.xato);
+      if (j.kalitXatosi) await aiDownAlert(aiModel(), j.xato || "");
+      return null;
+    }
+    const txt = j.matn;
     const arr = JSON.parse((txt.match(/\[[\s\S]*\]/) || ["[]"])[0]);
     const good = arr.filter(validQuizItem).slice(0, FOCUS_CHECK_QUESTIONS);
     if (good.length < FOCUS_CHECK_QUESTIONS) return null;
@@ -4167,7 +4505,7 @@ async function pickFocusCheckQuestions(familyCode: string, childId: string) {
   if (fromHw) return fromHw;
   const grade = await childGrade(familyCode, childId);
   const category = Math.random() < 0.6 ? "maktab" : "fikrlash";
-  const all = (await buildQuizQuestions(category, grade)).filter(validQuizItem);
+  const all = (await buildQuizQuestions(category, grade, childId)).filter(validQuizItem);
   let pool = all.length >= FOCUS_CHECK_QUESTIONS ? all : QUIZ_FALLBACK.maktab.concat(QUIZ_FALLBACK.fikrlash);
   pool = quizPick(pool, FOCUS_CHECK_QUESTIONS);
   return pool.map((q: any) => ({ q: q.q, a: q.a, c: q.c, why: q.why || "" }));
@@ -4417,7 +4755,7 @@ async function handleBallRoutes(payload: any, actor: Actor): Promise<Response | 
     const delivered = await notifyFamilyParents(
       familyCode,
       `📚 <b>${nom}: "Uy vazifamni bajardim"</b>\n\n` +
-        `<b>Fan:</b> ${subject}` + (note ? `\n<b>Izoh:</b> ${note}` : "") +
+        `<b>Fan:</b> ${tgEsc(subject)}` + (note ? `\n<b>Izoh:</b> ${tgEsc(note)}` : "") +
         (hwPhoto ? `\n📷 Daftar surati oila chatida.` : "") +
         `\n\nTekshirib ko'ring. Tasdiqlasangiz, <b>+${rules.minutes_per_homework} ball</b> yoziladi.`,
       {
@@ -5041,13 +5379,16 @@ function plainText(html: string): string {
   return String(html).replace(/<[^>]+>/g, "").replace(/\n{2,}/g, "\n").trim();
 }
 
-async function handleAppRoutes(payload: any, actor: Actor | null): Promise<Response | null> {
+async function handleAppRoutes(payload: any, actor: Actor | null, ip: string): Promise<Response | null> {
   const t = String(payload?.type || "");
   if (!["app_login_start", "app_login_poll", "push_register", "push_unregister"].includes(t)) return null;
   if (!db) return jsonRes({ ok: false, error: "Baza ulanmagan" }, 500);
 
   // Kirish so'rovi — hali hech qanday hisob ma'lumoti yo'q.
   if (t === "app_login_start") {
+    if (!(await sarfBandla(`applogin:${ip}`, "", [{ dan: soatOldin(), max: 60 }])).ok) {
+      return jsonRes({ ok: false, error: "Juda ko'p urinish. Keyinroq qayta urinib ko'ring." }, 429);
+    }
     const token = randomHex(32);
     const code = randomCode(8);
     const { error } = await db.from("app_login_requests").insert({
@@ -5345,7 +5686,7 @@ async function notifyChatMembers(familyCode: string, author: ChatMember, preview
   const active = new Set((reads || [])
     .filter((r: any) => Date.now() - new Date(r.last_read_at).getTime() < CHAT_ACTIVE_MS)
     .map((r: any) => r.member_id));
-  const text = `💬 <b>${author.name}</b> (oila chati):\n${preview}`;
+  const text = `💬 <b>${author.name}</b> (oila chati):\n${tgEsc(preview)}`;
 
   for (const parentTg of await familyParentIds(familyCode)) {
     if (author.memberId === "parent_" + parentTg || active.has("parent_" + parentTg)) continue;
@@ -5721,7 +6062,7 @@ async function handleMatchRoutes(payload: any, actor: Actor): Promise<Response |
     if (game === "quiz") {
       const grade = await childGrade(familyCode, childId);
       const cat = Math.random() < 0.5 ? "maktab" : Math.random() < 0.5 ? "fikrlash" : "ozbekiston";
-      const qs = (await buildQuizQuestions(cat, grade)).filter(validQuizItem);
+      const qs = (await buildQuizQuestions(cat, grade, childId)).filter(validQuizItem);
       const pool = qs.length >= 6 ? qs : QUIZ_FALLBACK.maktab.concat(QUIZ_FALLBACK.fikrlash);
       state.questions = quizPick(pool, 8).map((q: any) => ({ q: q.q, a: q.a, c: q.c, why: q.why || "" }));
       state.category = cat;
@@ -5965,7 +6306,7 @@ async function handleMatchRoutes(payload: any, actor: Actor): Promise<Response |
 // ============================================================================
 // VIKTORINA SAVOLLARI
 //
-// Savollarni Gemini bolaning SINFIGA qarab yozadi — shuning uchun kontent
+// Savollarni AI bolaning SINFIGA qarab yozadi — shuning uchun kontent
 // hech qachon tugamaydi va 1-sinf bilan 11-sinf bir xil savol olmaydi.
 // Lekin AI ishlamay qolsa ham o'yin to'xtamasligi kerak: har toifa uchun
 // zaxira savollar shu faylda turadi. AI — yaxshilanish, shart emas.
@@ -6033,7 +6374,7 @@ function validQuizItem(it: any): boolean {
 let lastQuizSource = "zaxira";
 let lastQuizError: string | null = null;
 
-async function buildQuizQuestions(category: string, grade: number): Promise<any[]> {
+async function buildQuizQuestions(category: string, grade: number, egasi: string): Promise<any[]> {
   const fallback = QUIZ_FALLBACK[category] || QUIZ_FALLBACK.maktab;
   lastQuizSource = "zaxira";
   lastQuizError = null;
@@ -6045,17 +6386,21 @@ async function buildQuizQuestions(category: string, grade: number): Promise<any[
     return quizPick(fallback, 5);
   }
 
-  const apiKey = Deno.env.get("GEMINI_API_KEY") || "";
-  if (!apiKey) {
-    lastQuizError = "GEMINI_API_KEY sozlanmagan";
+  if (!aiKalit()) {
+    lastQuizError = "ANTHROPIC_API_KEY sozlanmagan";
+    return quizPick(fallback, 8);
+  }
+  // Kuniga 10 ta AI viktorina; keyin o'yin tayyor savollar bilan davom etadi.
+  const joy = await sarfBandla(`ai-quiz:${egasi}`, "", [{ dan: tashkentDayStartISO(), max: AI_VIKTORINA_KUNLIK }]);
+  if (!joy.ok || !(await aiJamiBandla()).ok) {
+    lastQuizError = "kunlik AI chegarasi";
     return quizPick(fallback, 8);
   }
 
-  const model = Deno.env.get("GEMINI_MODEL") || "gemini-3.6-flash";
   const prompt =
     `Sen O'zbekistondagi ${grade}-sinf o'quvchisi uchun viktorina savollari tuzasan.\n` +
     `Mavzu: ${QUIZ_TOPICS[category] || QUIZ_TOPICS.maktab}.\n\n` +
-    `AYNAN 8 ta savol yoz. Faqat JSON massiv qaytar, boshqa hech narsa yozma.\n` +
+    `AYNAN 8 ta savol yoz va {"questions":[...]} ko'rinishida qaytar.\n` +
     `Har element: {"q": "savol", "a": ["variant1","variant2","variant3","variant4"], "c": to'g'ri variant indeksi (0-3), "why": "bir jumlalik izoh"}\n\n` +
     `Qoidalar:\n` +
     `- Hammasi o'zbek tilida (lotin yozuvida).\n` +
@@ -6066,44 +6411,18 @@ async function buildQuizQuestions(category: string, grade: number): Promise<any[
     `- To'rtala variant ham jiddiy ko'rinsin; kulgili variant qo'yma.\n` +
     `- To'g'ri javob indeksi har safar turlicha bo'lsin.\n` +
     `- Siyosat, din, zo'ravonlik yoki kattalarga oid mavzularga tegma.\n` +
-    `- LaTeX yozma ($...$ kabi) — oddiy matn bilan yoz.\n` +
-    `- Uzoq o'ylama, to'g'ridan-to'g'ri JSON yoz.`;
+    `- Har savolning to'g'ri javobi BITTA bo'lsin; yozishdan oldin tekshir.\n` +
+    `- LaTeX yozma ($...$ kabi) — oddiy matn bilan yoz.`;
 
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 1.0,
-            // maxOutputTokens modelning "o'ylash" tokenlarini ham sanaydi.
-            // 2048 da model o'ylab tugatgach javob yozishga joy qolmay,
-            // JSON massiv o'rtasidan kesilib qolar edi — natijada har safar
-            // zaxira savollar chiqardi. 8192 ikkalasiga ham yetadi.
-            maxOutputTokens: 8192,
-            responseMimeType: "application/json",
-          },
-        }),
-      }
-    );
-    const j = await res.json();
-
-    // "O'ylash" bo'laklarini tashlaymiz: ular javob emas, modelning ichki
-    // mulohazasi, va matnga qo'shilsa JSON gap o'rtasidan boshlanib qoladi.
-    const parts = j?.candidates?.[0]?.content?.parts || [];
-    const text = parts
-      .filter((p: any) => p && typeof p.text === "string" && p.thought !== true)
-      .map((p: any) => p.text)
-      .join("");
-
+    const j = await claudeSora({
+      tur: "viktorina", xabarlar: [{ role: "user", content: prompt }], maxToken: 8192, sxema: SAVOLLAR_SXEMASI,
+    });
+    const text = j.matn;
     if (!text) {
-      lastQuizError = String(
-        j?.error?.message || j?.promptFeedback?.blockReason || `HTTP ${res.status}`
-      ).slice(0, 200);
-      console.error("Viktorina: AI bo'sh javob", JSON.stringify(j).slice(0, 400));
+      lastQuizError = (j.xato || j.sabab || "bo'sh javob").slice(0, 200);
+      console.error("Viktorina: AI bo'sh javob", lastQuizError);
+      if (j.kalitXatosi) await aiDownAlert(aiModel(), lastQuizError);
       return quizPick(fallback, 8);
     }
 
@@ -6856,6 +7175,8 @@ async function handleRequest(req: Request): Promise<Response> {
         JSON.stringify({
           ok: saved,
           saved,
+          // Mijoz "tasdiq kuting" oynasini faqat haqiqatan kutilayotganda ko'rsatadi.
+          approved: saved && row.status === "approved",
           adminNotified: delivery.sent > 0,
           notifyErrors: delivery.failed,
         }),
@@ -7087,13 +7408,19 @@ async function handleRequest(req: Request): Promise<Response> {
       }
 
       // Bir martalik: kodni darhol kuydiramiz.
-      await db
+      // Shart bazaning o'zida: bir vaqtda kelgan ikki kishidan faqat biri yutadi.
+      const { data: kuydi } = await db
         .from("child_invites")
         .update({
           used_at: new Date().toISOString(),
           used_by_telegram_id: actor!.kind === "telegram" ? actor!.telegramId : null,
         })
-        .eq("code", code);
+        .eq("code", code)
+        .is("used_at", null)
+        .select("code");
+      if (!kuydi || !kuydi.length) {
+        return jsonRes({ ok: false, error: "Bu kod allaqachon ishlatilgan. Ota-onangdan yangi kod so'ra." }, 403);
+      }
 
       // child_id mijozdan emas, imzolangan identitetdan olinadi.
       const childId =
@@ -7120,6 +7447,7 @@ async function handleRequest(req: Request): Promise<Response> {
         .eq("child_id", "invite_" + code);
 
       await clearEntryState(actorKey);
+      await payReferralReward(inv.family_code);
 
       await notifyAdmins(
         "\u{1F389} <b>FARZAND ULANDI</b>\n\n\u{1F466} <b>Farzand:</b> " +
@@ -7194,9 +7522,9 @@ async function handleRequest(req: Request): Promise<Response> {
 
       await notifyFamilyParents(
         familyCode,
-        `${m.emoji} <b>${childName}dan xabar</b>\n\n` +
+        `${m.emoji} <b>${tgEsc(childName)}dan xabar</b>\n\n` +
           `<b>${m.label}</b>` +
-          (note ? `\n\n"${note}"` : "") +
+          (note ? `\n\n"${tgEsc(note)}"` : "") +
           `\n\n<i>Bu xabarni farzandingiz o'zi yubordi.</i>`
       );
 
@@ -7237,9 +7565,18 @@ async function handleRequest(req: Request): Promise<Response> {
         });
       }
 
-      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
       const who =
-        actor!.kind === "telegram" ? String(actor!.telegramId) : actor!.childId;
+        actor!.kind === "telegram" ? String(actor!.telegramId || actor!.familyCode) : actor!.childId;
+      // Ombor ochiq va bepul tarifda 1 GB: bitta hisob uni to'ldirib qo'ymasin.
+      if (!(await sarfBandla(`karta:${who}`, "", [{ dan: tashkentDayStartISO(), max: 10 }])).ok) {
+        return jsonRes({ ok: false, error: "Bugun yetarlicha karta yaratding — ertaga yana." }, 429);
+      }
+      let bytes: Uint8Array;
+      try {
+        bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      } catch {
+        return jsonRes({ ok: false, error: "Rasm formati noto'g'ri." }, 400);
+      }
       // Fayl nomi taxmin qilinmaydigan bo'lsin: havola ommaviy, ya'ni
       // nomni bilgan har kim ocha oladi.
       const name = `${await sha256Hex(who + ":" + Date.now())}`.slice(0, 32);
@@ -7270,7 +7607,7 @@ async function handleRequest(req: Request): Promise<Response> {
     // yo'l qo'yib bo'lmaydigan narsa. Faqat o'z o'rning va umumiy son.
     // 0.1q ILOVAGA KIRISH VA PUSH (kirish so'rovi hisobsiz ham ishlaydi).
     {
-      const appRes = await handleAppRoutes(payload, actor);
+      const appRes = await handleAppRoutes(payload, actor, clientKey(req));
       if (appRes) return appRes;
     }
 
@@ -7316,7 +7653,7 @@ async function handleRequest(req: Request): Promise<Response> {
 
       const grade = Math.max(1, Math.min(11, Number(payload.grade) || 6));
 
-      const questions = await buildQuizQuestions(category, grade);
+      const questions = await buildQuizQuestions(category, grade, actor!.kind === "telegram" && !actor!.telegramId ? familyCode : who);
       if (!questions.length) {
         return new Response(
           JSON.stringify({ ok: false, error: "Savollarni tayyorlab bo'lmadi." }),
@@ -7963,6 +8300,8 @@ async function handleRequest(req: Request): Promise<Response> {
         // Ikkinchi ota-ona yozuvi ham — aks holda ona o'chirilgan oilaga
         // bog'langanicha qolardi.
         "family_parents",
+        // 36-migratsiya: yo'l va "hali qaytmadi" yozuvlari (joylashuv!).
+        "walk_sessions", "late_alerts",
       ];
 
       // Chat suratlari fayl omborida — jadval bilan birga o'chmaydi.
@@ -7971,6 +8310,8 @@ async function handleRequest(req: Request): Promise<Response> {
       const failed: string[] = [];
       for (const table of byFamily) {
         const { error } = await db.from(table).delete().eq("family_code", familyCode);
+        // Jadval hali yaratilmagan (migratsiya qo'llanmagan) — o'chiradigan narsa yo'q.
+        if (error && ["42P01", "PGRST205"].includes(String(error.code))) continue;
         if (error) {
           console.error(`delete_account: ${table} o'chmadi:`, error.message);
           failed.push(table);
@@ -8130,6 +8471,7 @@ async function handleRequest(req: Request): Promise<Response> {
         "homework_items", "time_bank_entries", "time_bank_rules", "focus_sessions",
         "child_companion", "location_requests", "pro_exchange_requests",
         "reward_redemptions", "shop_purchases", "collectible_cards",
+        "walk_sessions", "late_alerts", "device_health",
       ]) {
         const { error } = await db
           .from(table)
@@ -8146,6 +8488,9 @@ async function handleRequest(req: Request): Promise<Response> {
       // Oila chatidagi shu farzandning xabarlari ham ketadi.
       await db.from("family_messages").delete().eq("family_code", familyCode).eq("author_id", childId);
       await db.from("family_chat_reads").delete().eq("family_code", familyCode).eq("member_id", childId);
+
+      // Push manzili qolsa, uzilgan telefonga oila xabarlari kelib turardi.
+      await db.from("push_tokens").delete().eq("family_code", familyCode).eq("subject_id", childId);
 
       // Viktorina javoblarida ustun nomi boshqacha (participant_id), shuning
       // uchun yuqoridagi tsikl uni ushlamaydi.
@@ -8354,32 +8699,16 @@ async function handleRequest(req: Request): Promise<Response> {
     }
 
     if (payload.type === "ai_quota") {
-      const who = actor!.kind === "telegram" ? actor!.telegramId : 0;
+      const egasi = await aiEgasi(actor!);
       let limit = AI_FREE_DAILY;
       let boost = 0;
-      if (actor!.kind === "telegram") {
-        const fam = await resolveActorFamily(actor!);
-        if (fam && (await getPlan(fam)) === "pro") limit = AI_PRO_DAILY;
-        // Ball do'konidan olingan qo'shimcha savollar (faqat bugun).
-        if (fam && (await isPairedChild(actor!.telegramId))) {
-          boost = await aiBoostToday(fam, "tg_" + actor!.telegramId);
-        }
-      }
+      if (egasi.familyCode && (await getPlan(egasi.familyCode)) === "pro") limit = AI_PRO_DAILY;
+      // Ball do'konidan olingan qo'shimcha savollar (faqat bugun).
+      if (egasi.familyCode && egasi.childId) boost = await aiBoostToday(egasi.familyCode, egasi.childId);
       const baseLimit = limit;
       limit += boost;
 
-      let used = 0;
-      if (db && who) {
-        const dayStart = new Date(tashkentDayStartISO());
-        const { data } = await db
-          .from("ai_chat_messages")
-          .select("id")
-          .eq("telegram_id", who)
-          .eq("role", "user")
-          .gte("created_at", dayStart.toISOString())
-          .limit(limit + 1);
-        used = (data || []).length;
-      }
+      const used = Math.min(limit, await aiBugun(egasi));
 
       return new Response(
         JSON.stringify({
@@ -8397,51 +8726,33 @@ async function handleRequest(req: Request): Promise<Response> {
     }
 
     if (payload.type === "ai_tutor_chat") {
-      const apiKey = Deno.env.get("GEMINI_API_KEY") || "";
-      if (!apiKey) {
-        return new Response(
-          JSON.stringify({ ok: false, error: "AI kaliti sozlanmagan (GEMINI_API_KEY)." }),
-          { status: 503, headers: { "Content-Type": "application/json" } }
-        );
+      if (!aiKalit()) {
+        return jsonRes({ ok: false, error: "AI kaliti sozlanmagan (ANTHROPIC_API_KEY)." }, 503);
       }
 
       const question = String(payload.message || "").trim();
 
       // Rasm (mashq surati) ixtiyoriy: "data:image/jpeg;base64,..." ko'rinishida
       // yoki toza base64. Rasm bo'lsa savol bo'sh bo'lishi ham mumkin.
-      let imagePart: { inline_data: { mime_type: string; data: string } } | null = null;
+      let rasmQismi: any = null;
       const rawImage = typeof payload.image === "string" ? payload.image : "";
       if (rawImage) {
-        const m = rawImage.match(/^data:(image\/[a-zA-Z+]+);base64,(.+)$/);
-        const mime = m ? m[1] : "image/jpeg";
-        const b64 = m ? m[2] : rawImage;
-        // ~6 MB base64 chegarasi — undan kattasi so'rovni ham, xarajatni ham shishiradi.
-        if (b64.length > 8_000_000) {
-          return new Response(JSON.stringify({ ok: false, error: "Rasm juda katta." }), {
-            status: 400, headers: { "Content-Type": "application/json" },
-          });
-        }
-        imagePart = { inline_data: { mime_type: mime, data: b64 } };
+        const b64 = rawImage.replace(/^data:[^,]{0,60},/, "");
+        // Kattasi so'rovni ham, xarajatni ham shishiradi.
+        if (b64.length > 5_000_000) return jsonRes({ ok: false, error: "Rasm juda katta." }, 400);
+        const tur = rasmTuri(b64);
+        if (!tur) return jsonRes({ ok: false, error: "Bu rasm turi qo'llab-quvvatlanmaydi. JPG yoki PNG yuboring." }, 400);
+        rasmQismi = { type: "image", source: { type: "base64", media_type: tur, data: b64 } };
       }
 
-      // OVOZLI SAVOL (2026-12-09). Mini App WAV yuboradi (brauzer o'zi
-      // yozib, WAV'ga o'giradi — webm'ni Gemini rasman qabul qilmaydi), bot
-      // esa Telegram ovozli xabarini (OGG/Opus) beradi. 25 soniyalik WAV ~800 KB.
-      let audioPart: { inline_data: { mime_type: string; data: string } } | null = null;
-      const rawAudio = typeof payload.audio === "string" ? payload.audio : "";
-      if (rawAudio) {
-        const m = rawAudio.match(/^data:(audio\/(?:wav|x-wav|ogg|mpeg|mp3|mp4|aac|flac));base64,(.+)$/);
-        if (!m) {
-          return jsonRes({ ok: false, error: "Ovoz formati qo'llab-quvvatlanmaydi." }, 400);
-        }
-        if (m[2].length > 4_000_000) {
-          return jsonRes({ ok: false, error: "Ovozli xabar juda uzun (1 daqiqagacha)." }, 400);
-        }
-        audioPart = { inline_data: { mime_type: m[1] === "audio/x-wav" ? "audio/wav" : m[1], data: m[2] } };
+      // Eski (keshlangan) panel hali ovoz yuborishi mumkin — bo'sh javob
+      // o'rniga nima qilish kerakligini aytamiz.
+      if (typeof payload.audio === "string" && payload.audio) {
+        return jsonRes({ ok: false, error: "Ovozli savol hozircha ishlamaydi. Savolingni yozib yubor." }, 400);
       }
-      const savolYozuvi = question || (audioPart ? "[ovozli savol]" : "[rasm yuborildi]");
+      const savolYozuvi = question || "[rasm yuborildi]";
 
-      if (!question && !imagePart && !audioPart) {
+      if (!question && !rasmQismi) {
         return new Response(JSON.stringify({ ok: false, error: "Savol bo'sh." }), {
           status: 400, headers: { "Content-Type": "application/json" },
         });
@@ -8452,7 +8763,8 @@ async function handleRequest(req: Request): Promise<Response> {
         });
       }
 
-      const who = actor!.kind === "telegram" ? actor!.telegramId : 0;
+      const egasi = await aiEgasi(actor!);
+      const who = egasi.who;
 
       // Ikki xil cheklov, ikki xil vazifa bilan:
       //
@@ -8466,42 +8778,13 @@ async function handleRequest(req: Request): Promise<Response> {
       // qolgan soni ham qaytariladi — u buni ko'rib tursin.
       let dailyLimit = AI_FREE_DAILY;
       let aiBoost = 0;
-      if (actor!.kind === "telegram") {
-        const fam = await resolveActorFamily(actor!);
-        if (fam && (await getPlan(fam)) === "pro") dailyLimit = AI_PRO_DAILY;
-        if (fam && (await isPairedChild(actor!.telegramId))) {
-          aiBoost = await aiBoostToday(fam, "tg_" + actor!.telegramId);
-        }
-      }
+      if (egasi.familyCode && (await getPlan(egasi.familyCode)) === "pro") dailyLimit = AI_PRO_DAILY;
+      if (egasi.familyCode && egasi.childId) aiBoost = await aiBoostToday(egasi.familyCode, egasi.childId);
       const baseDaily = dailyLimit;
       dailyLimit += aiBoost;
 
-      let usedToday = 0;
-      if (db && who) {
-        const { data: recent } = await db
-          .from("ai_chat_messages")
-          .select("id")
-          .eq("telegram_id", who)
-          .eq("role", "user")
-          .gte("created_at", new Date(Date.now() - 3600000).toISOString())
-          .limit(41);
-        if (recent && recent.length >= 40) {
-          return new Response(
-            JSON.stringify({ ok: false, error: "Bir soatda juda ko'p savol. Biroz dam oling 🙂" }),
-            { status: 429, headers: { "Content-Type": "application/json" } }
-          );
-        }
-
-        const dayStart = new Date(tashkentDayStartISO());
-        const { data: bugun } = await db
-          .from("ai_chat_messages")
-          .select("id")
-          .eq("telegram_id", who)
-          .eq("role", "user")
-          .gte("created_at", dayStart.toISOString())
-          .limit(dailyLimit + 1);
-        usedToday = (bugun || []).length;
-
+      const usedToday = await aiBugun(egasi);
+      {
         if (usedToday >= dailyLimit) {
           return new Response(
             JSON.stringify({
@@ -8522,12 +8805,30 @@ async function handleRequest(req: Request): Promise<Response> {
         }
       }
 
+      // Joy PULLIK CHAQIRUVDAN OLDIN band qilinadi (parallel so'rovlar ham
+      // sanaladi). Telegramli hisobda kunlik son suhbat tarixidan olinadi;
+      // bu yerda +10 — javobsiz qolgan urinishlar uchun zaxira.
+      const band = await sarfBandla(egasi.kalit, egasi.familyCode, [
+        { dan: soatOldin(), max: 40 },
+        { dan: tashkentDayStartISO(), max: who ? dailyLimit + 10 : dailyLimit },
+      ]);
+      if (!band.ok) {
+        return jsonRes({
+          ok: false, dailyLimit, remaining: Math.max(0, dailyLimit - usedToday),
+          error: "Juda ko'p savol ketma-ket yuborildi. Biroz dam oling 🙂",
+        }, 429);
+      }
+      const jami = await aiJamiBandla();
+      if (!jami.ok) {
+        await sarfQaytar(band.id);
+        return jsonRes({ ok: false, error: "AI xizmatining bugungi chegarasi tugadi. Ertaga yana ochiladi.", dailyLimit, remaining: Math.max(0, dailyLimit - usedToday) }, 503);
+      }
+
       const grade = Number(payload.grade) > 0 ? Number(payload.grade) : 5;
       const subject = String(payload.subject || "Umumiy").slice(0, 40);
-      const childName = String(payload.childName || "").slice(0, 40);
 
       // Oldingi suhbat — ko'p bosqichli savol-javob uchun.
-      let history: Array<{ role: string; parts: Array<{ text: string }> }> = [];
+      let history: AiSorov["xabarlar"] = [];
       if (db && who) {
         const { data: prev } = await db
           .from("ai_chat_messages")
@@ -8538,9 +8839,13 @@ async function handleRequest(req: Request): Promise<Response> {
         history = (prev || [])
           .reverse()
           .map((m: any) => ({
-            role: m.role === "user" ? "user" : "model",
-            parts: [{ text: String(m.message || "") }],
-          }));
+            role: (m.role === "user" ? "user" : "assistant") as "user" | "assistant",
+            content: String(m.message || "").trim(),
+          }))
+          .filter((m) => m.content);
+        // Suhbat foydalanuvchi gapidan boshlanishi shart (oxirgi 6 ta yozuv
+        // javobdan boshlanib qolishi mumkin).
+        while (history.length && history[0].role !== "user") history.shift();
       }
 
       // Ota-ona va farzand uchun ohang ham, vazifa ham boshqacha.
@@ -8550,7 +8855,7 @@ async function handleRequest(req: Request): Promise<Response> {
         ? "Faqat RUS tilida javob ber (foydalanuvchi ilovani rus tilida ishlatadi)"
         : "Faqat o'zbek tilida";
       const parentPrompt =
-        `Sen "Qalqon" — O'zbekistondagi ota-onaga yordam beradigan maslahatchisan. ` +
+        `Sen "Qalqon" — O'zbekistondagi ota-onaga yordam beradigan maslahatchisan (sun'iy intellekt; so'ralsa, buni ochiq ayt). ` +
         `Farzandi ${grade}-sinfda o'qiydi.\n\n` +
         `Qoidalar:\n` +
         `- ${replyLang}, hurmat bilan va amaliy javob ber (4-7 gap).\n` +
@@ -8560,12 +8865,12 @@ async function handleRequest(req: Request): Promise<Response> {
         `- Tibbiy yoki psixologik jiddiy holatlarda mutaxassisga murojaatni maslahat ber.\n` +
         `- BOSHQA nazorat ilovalarini tavsiya qilma (Family Link va shunga o'xshashlar). ` +
         `Texnik vosita kerak bo'lsa — Qalqon AI ning o'z imkoniyatlarini ayt: ` +
-        `ekran vaqti hisoboti, kunlik kechki xulosa, komendant soat (ilovalarni jadval bo'yicha cheklash), ` +
+        `ekran vaqti hisoboti, haftalik hisobot, kunlik kechki xulosa, "Yo'ldaman", ` +
         `radar va geo-bildirishnomalar, farzand uchun AI o'quv yordamchisi.`;
 
       const childPrompt =
         `Sen "Qalqon" — O'zbekistondagi ${grade}-sinf o'quvchisining do'stona o'quv yordamchisisan. ` +
-        (childName ? `Suhbatdoshingning ismi ${childName}. ` : "") +
+        `Sen sun'iy intellektsan, odam emassan: so'ralsa, buni ochiq ayt va o'zingni odam qilib ko'rsatma. ` +
         `Hozirgi fan: ${subject}.\n\n` +
         `Qoidalar:\n` +
         `- ${replyLang}, sodda va iliq javob ber.\n` +
@@ -8589,170 +8894,94 @@ async function handleRequest(req: Request): Promise<Response> {
         `so'ralsa — javob berma, muloyimlik bilan ota-ona yoki o'qituvchi bilan gaplashishni taklif qil.\n` +
         `- Agar bola xavf ostida ekanini bildirsa, darhol ota-onasiga yoki ishonchli kattaga aytishni maslahat ber.`;
 
-      let systemPrompt = (payload.audience === "parent" ? parentPrompt : childPrompt) + AI_MAVZU_CHEGARALARI;
-      if (audioPart) {
-        systemPrompt += `\n\nSavol OVOZ bilan berildi. Javobni "🎙 Savoling: ..." deb savolni bir qatorda yozishdan boshla, ` +
-          `keyin odatdagidek javob ber. Ovoz tushunarsiz bo'lsa — qayta aytishini yoki yozib yuborishini so'ra.`;
-      }
+      // Rolni SERVER aniqlaydi: farzand so'rovga "audience: parent" yozib,
+      // bolalar uchun xavfsizlik qoidalarini chetlab o'ta olardi.
+      const otaOnaUchun = payload.audience === "parent" && !egasi.childId;
+      const systemPrompt = (otaOnaUchun ? parentPrompt : childPrompt) + AI_MAVZU_CHEGARALARI;
+      let darslikMatni = "";
 
       // "39-mashq" so'ralsa — darslikdagi HAQIQIY matnni beramiz. Bazada
       // bo'lmasa, modelga buni aytamiz: to'qib chiqarishdan ko'ra "bilmayman"
       // deyish yaxshiroq.
       const askedNumbers = [...String(question).matchAll(/(\d{1,3})\s*[-–—]?\s*mashq/gi)].map((m) => Number(m[1])).slice(0, 5);
-      if (askedNumbers.length && payload.audience !== "parent") {
+      if (askedNumbers.length && !otaOnaUchun) {
         const found = await textbookExercises(grade, payload.subject, askedNumbers);
         const cover = await textbookCoverage(grade, payload.subject);
         if (found.length) {
-          systemPrompt += `\n\nDARSLIKDAN OLINGAN HAQIQIY MATN (faqat shunga tayan, o'zingdan qo'shma):\n` +
+          darslikMatni = `DARSLIKDAN OLINGAN HAQIQIY MATN (faqat shunga tayan, o'zingdan qo'shma):\n` +
             found.map((e: any) => `${e.number}-mashq (${e.topic || ""}, ${e.page}-bet):\n${e.body}`).join("\n\n");
         } else {
-          systemPrompt += `\n\nMUHIM: bolaning so'ragan mashq(lar)i bizdagi darslik matnida topilmadi` +
+          darslikMatni = `MUHIM: bolaning so'ragan mashq(lar)i bizdagi darslik matnida topilmadi` +
             (cover ? ` (bizda ${grade}-sinf "${payload.subject}" darsligining ${cover.count} ta mashqi bor, oxirgisi ${cover.max}-mashq).` : ".") +
             ` Mashq matnini O'YLAB TOPMA. Bolaga mashq matnini yozib yuborishini yoki suratga olib yuborishini so'ra.`;
         }
       }
 
-      const model = Deno.env.get("GEMINI_MODEL") || "gemini-3.6-flash";
       try {
         // Bot orqali savol berilganda javob "yozilayotgandek" chiqadi
-        // (sendMessageDraft): Gemini'dan oqim bilan o'qib, har ~0,7 s da
+        // (sendMessageDraft): Claude'dan oqim bilan o'qib, har ~0,7 s da
         // qoralamani yangilaymiz. Faqat ichki bot chaqiruvida (payload._qoralama)
         // va faqat so'ragan odamning o'z chatiga — boshqa chatga yozib bo'lmaydi.
         const qoralamaChat = payload._qoralama === true && who ? who : 0;
-        const callGemini = (oqim = false) => fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:` +
-            (oqim ? `streamGenerateContent?alt=sse&key=${apiKey}` : `generateContent?key=${apiKey}`),
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: systemPrompt }] },
-              contents: [
-                ...history,
-                {
-                  role: "user",
-                  parts: audioPart
-                    ? [{ text: question || "Bolaning ovozli savoli." }, audioPart]
-                    : imagePart
-                    ? [{ text: question || "Bu mashqni tushuntirib yubor." }, imagePart]
-                    : [{ text: question }],
-                },
-              ],
-              // maxOutputTokens "o'ylash" tokenlarini ham o'z ichiga oladi.
-              // Tarix qo'shilgandan keyin 2048 yetmay qoldi: model o'ylab
-              // tugatgach javob yozishga joy qolmay, BO'SH javob qaytardi va
-              // bola "AI javob bermadi" degan xabarni ko'rardi. Viktorinada
-              // ham xuddi shu tuzoq bor edi.
-              generationConfig: { temperature: 0.7, maxOutputTokens: 6144 },
-              safetySettings: aiFiltrlar(),
-            }),
-          }
-        );
-        // Gemini "band" (503) yoki "juda ko'p so'rov" (429) desa — bir marta
-        // qayta urinamiz. Bu vaqtinchalik va bola uchun xato ko'rinmasligi kerak.
-        let gJson: any = null;
+        const sorov: AiSorov = {
+          tur: otaOnaUchun ? "parent_chat" : "tutor",
+          tizim: systemPrompt,
+          tizimQoshimcha: darslikMatni || undefined,
+          xabarlar: [...history, {
+            role: "user",
+            content: rasmQismi
+              ? [rasmQismi, { type: "text", text: question || "Bu mashqni tushuntirib yubor." }]
+              : question,
+          }],
+          maxToken: 4096,
+        };
+        let ai: AiJavob | null = null;
         if (qoralamaChat) {
-          try {
-            const oRes = await callGemini(true);
-            if (oRes.ok && oRes.body) {
-              const draftId = 1 + Math.floor(Math.random() * 2_000_000_000);
-              await qoralamaYubor(qoralamaChat, draftId, "");
-              let oxirgi = 0;
-              gJson = await geminiOqimniOqi(oRes, async (matn) => {
-                if (Date.now() - oxirgi < 700) return;
-                oxirgi = Date.now();
-                await qoralamaYubor(qoralamaChat, draftId, latexTozala(matn).slice(0, 4000));
-              });
-            }
-          } catch (e) {
-            console.error("AI oqim xatosi, oddiy so'rovga o'tamiz:", String(e));
-            gJson = null;
-          }
+          const draftId = 1 + Math.floor(Math.random() * 2_000_000_000);
+          await qoralamaYubor(qoralamaChat, draftId, "");
+          let oxirgi = 0;
+          ai = await claudeSora(sorov, async (matn) => {
+            if (Date.now() - oxirgi < 700) return;
+            oxirgi = Date.now();
+            await qoralamaYubor(qoralamaChat, draftId, latexTozala(matn).slice(0, 4000));
+          });
+          // Oqim uzildi — oddiy so'rov bilan yana bir marta (kalit xatosida emas).
+          if (ai.xato && !ai.kalitXatosi) ai = null;
         }
-        if (!gJson) {
-          let gRes = await callGemini();
-          if ([429, 500, 503].includes(gRes.status)) {
-            await new Promise((r) => setTimeout(r, 1500));
-            gRes = await callGemini();
-          }
-          gJson = await gRes.json();
-        }
-        // Haqiqiy sarf: kirish, javob va "o'ylash" tokenlari. Xarajat
-        // hisobi shu qatorlardan olinadi (Supabase loglari, "AI_USAGE").
-        const u = gJson?.usageMetadata;
-        if (u) {
-          console.log("AI_USAGE " + JSON.stringify({
-            kind: payload.audience === "parent" ? "parent_chat" : "tutor",
-            model,
-            in: u.promptTokenCount || 0,
-            out: u.candidatesTokenCount || 0,
-            think: u.thoughtsTokenCount || 0,
-            img: !!imagePart,
-          }));
-        }
-        // "O'ylash" bo'laklari javob emas — ular qo'shilsa, bolaga modelning
-        // ichki mulohazasi ko'rinib qolardi.
-        const answer = latexTozala((gJson?.candidates?.[0]?.content?.parts || [])
-          .filter((p: any) => p && typeof p.text === "string" && p.thought !== true)
-          .map((p: any) => p.text)
-          .join(""));
+        if (!ai) ai = await claudeSora(sorov);
+        const answer = latexTozala(ai.matn);
 
-        // Filtr to'xtatdi — bu xato emas: bolaga muloyim rad javobi, savol
-        // kunlik hisobga kiradi (aks holda filtrni cheksiz sinab ko'rish mumkin).
-        const toxtatildi = !answer && (
-          !!gJson?.promptFeedback?.blockReason ||
-          ["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION"].includes(gJson?.candidates?.[0]?.finishReason)
-        );
-        if (toxtatildi) {
+        // Model rad etdi — bu xato emas: bolaga muloyim javob, savol kunlik
+        // hisobga kiradi (aks holda himoyani cheksiz sinab ko'rish mumkin).
+        if (ai.rad) {
           const rad = payload.lang === "ru"
-            ? "Извини, на эту тему я не могу ответить. Давай вернёмся к учёбе — какой у тебя вопрос по урокам?"
-            : "Kechir, bu mavzuda yordam bera olmayman. Keling, darslarga qaytaylik — qaysi mavzuda savoling bor?";
+            ? "Извини, на эту тему я не могу ответить. Если тебе плохо или страшно — скажи маме, папе или взрослому, которому доверяешь. А если есть вопрос по урокам, давай разберём его."
+            : "Kechir, bu mavzuda yordam bera olmayman. Agar senga yomon yoki qo'rqinchli bo'lsa — ota-onangga yoki ishongan kattangga ayt. Dars bo'yicha savoling bo'lsa, birga ko'ramiz.";
           if (db && who) {
             await db.from("ai_chat_messages").insert([
               { telegram_id: who, role: "user", message: savolYozuvi },
               { telegram_id: who, role: "assistant", message: rad },
             ]);
           }
-          console.log("AI_FILTR " + JSON.stringify({ sabab: gJson?.promptFeedback?.blockReason || gJson?.candidates?.[0]?.finishReason }));
+          console.log("AI_FILTR rad etildi");
           return jsonRes({ ok: true, answer: rad, blocked: true, dailyLimit, remaining: Math.max(0, dailyLimit - usedToday - 1) });
         }
         if (!answer) {
-          // Sababni yashirmaymiz: "qayta urinib ko'ring" degan umumiy xabar
-          // tufayli yaroqsiz kalit yoki noto'g'ri model nomi haftalab
-          // sezilmay qolishi mumkin. Kalitning o'zi hech qachon qaytarilmaydi.
-          const upstream =
-            gJson?.error?.message ||
-            gJson?.promptFeedback?.blockReason ||
-            "noma'lum sabab";
-          console.error("Gemini javobi bo'sh:", JSON.stringify(gJson).slice(0, 500));
-          // Sabablar turlicha: model band (503) yoki kalitning kunlik
-          // chegarasi tugagan (429). Ikkalasi bir xil xabar bo'lsa, nima
-          // qilish kerakligi noma'lum bo'lib qolardi.
-          const quotaOut = /quota|rate limit|RESOURCE_EXHAUSTED/i.test(String(upstream));
-          // Kalit yoki Google hisobi bloklangan / to'lov to'xtagan. Bu "band"
-          // EMAS va bir daqiqada o'tmaydi: 2026-10-08 da Google loyihaning
-          // to'lov hisobini prepay'ga o'tkazdi, har bir so'rov 403 oldi, bola
-          // esa "AI band, keyinroq urinib ko'ring" ni ko'rib qayta-qayta
-          // urinardi. Endi to'g'risi aytiladi va admin darhol xabar oladi.
-          const accessOut = /PERMISSION_DENIED|denied access|API_KEY_INVALID|API key not valid|billing/i
-            .test(String(upstream) + " " + String(gJson?.error?.status || ""));
-          if (accessOut) await aiDownAlert(model, String(upstream));
-          return new Response(
-            JSON.stringify({
-              ok: false,
-              error: accessOut
-                ? "AI do'st vaqtincha ishlamayapti — texnik sabab, sening aybing emas. Tez orada tiklaymiz."
-                : quotaOut
-                ? "AI xizmatining bugungi chegarasi tugadi. Ertaga yana ochiladi."
-                : "AI hozir band. Bir daqiqadan keyin qayta urinib ko'ring.",
-              detail: String(upstream).slice(0, 200),
-              model,
-              // Xato savol hisoblanmaydi — qolgan son o'zgarmaydi, lekin ko'rsatiladi.
-              dailyLimit,
-              remaining: Math.max(0, dailyLimit - usedToday),
-            }),
-            { status: 502, headers: { "Content-Type": "application/json" } }
-          );
+          await sarfQaytar(band.id); // xato savol hisoblanmaydi
+          const sabab = ai.xato || ai.sabab || "bo'sh javob";
+          console.error("Claude javobi bo'sh:", sabab);
+          // Kalit yoki to'lov xatosi "band" EMAS va bir daqiqada o'tmaydi:
+          // bolaga rostini aytamiz, admin esa darhol xabar oladi. Texnik
+          // tafsilot mijozga qaytarilmaydi.
+          if (ai.kalitXatosi) await aiDownAlert(aiModel(), sabab);
+          return jsonRes({
+            ok: false,
+            error: ai.kalitXatosi
+              ? "AI do'st vaqtincha ishlamayapti — texnik sabab, sening aybing emas. Tez orada tiklaymiz."
+              : "AI hozir band. Bir daqiqadan keyin qayta urinib ko'ring.",
+            dailyLimit,
+            remaining: Math.max(0, dailyLimit - usedToday),
+          }, 502);
         }
 
         // Suhbat tarixini yozamiz. Xatoni JIM o'tkazib yuborish mumkin emas:
@@ -8763,7 +8992,7 @@ async function handleRequest(req: Request): Promise<Response> {
         let historyError: string | null = null;
         if (db && who) {
           // Jadvaldagi cheklov faqat 'user' va 'assistant' ni qabul qiladi.
-          // Kod esa Gemini atamasi bo'lgan 'model' ni yozishga urinardi va
+          // Kod esa boshqa atama ('model') ni yozishga urinardi va
           // har bir insert jimgina rad etilardi. Baza sxemasini sotuvchining
           // atamasiga moslashtirmaymiz — o'qiyotgan joyda o'giramiz.
           const { error: insErr } = await db.from("ai_chat_messages").insert([
@@ -8788,7 +9017,7 @@ async function handleRequest(req: Request): Promise<Response> {
             plan: baseDaily === AI_PRO_DAILY ? "pro" : "free",
             historyError,
             // Javob kesilib qolganini keyin ham ko'ra olishimiz uchun.
-            finishReason: gJson?.candidates?.[0]?.finishReason || null,
+            finishReason: ai.sabab,
           }),
           { status: 200, headers: { "Content-Type": "application/json" } }
         );
@@ -8855,7 +9084,8 @@ async function handleRequest(req: Request): Promise<Response> {
         const { data: byMail } = await db
           .from("parent_registrations")
           .select("family_code, parent_telegram_id, status, google_sub")
-          .ilike("parent_email", g.email)
+          // ilike emas: pochtadagi "_" istalgan belgiga mos kelardi.
+          .eq("parent_email", g.email)
           .limit(1);
         if (byMail && byMail[0] && !byMail[0].google_sub) {
           await db.from("parent_registrations")
@@ -9639,12 +9869,20 @@ async function handleRequest(req: Request): Promise<Response> {
         );
       }
 
+      // Telefonga buyruq yetgan bo'lsa, yangi nuqtani shu yerda kutamiz:
+      // ilgari panel eski joyni chizib qo'yardi va yangisi kelganini bilmasdi.
+      // Kutish serverda — mijoz qayta-qayta so'rov yuborib, chaqiruvlar
+      // chegarasini yemasin (bitta bosish = bitta chaqiruv).
+      const yangiKeldi = r.telefon ? await yangiNuqtaniKut(familyCode, childId) : false;
+
       // Eng so'nggi ma'lum joylashuv (qurilma yoki Mini App yuborgan).
       const nuqta = await ishonchliOxirgiNuqta(familyCode, childId);
 
       return new Response(
         JSON.stringify({
           ok: true,
+          telefon: r.telefon,
+          yangi: yangiKeldi,
           plan: q!.plan,
           // Pro uchun -1 (cheklovsiz), bepul uchun bu so'rovdan keyin qolgani.
           remaining: q!.remaining > 0 ? q!.remaining - 1 : q!.remaining,
@@ -9672,8 +9910,7 @@ async function handleRequest(req: Request): Promise<Response> {
           freeRequestsPerWindow: FREE_LOCATION_REQUESTS,
           windowHours: FREE_WINDOW_HOURS,
           freeSlotChildId: slot,
-          // 2026-12-10: "Hozir qayerda?" hamma uchun cheklovsiz.
-          remaining: -1,
+          remaining: plan === "pro" ? -1 : Math.max(0, FREE_LOCATION_REQUESTS - used),
           // Hamma uchun bepul Pro davri: panel "1-aprelgacha bepul" deydi.
           bepulDavrTugashi: bepulDavrTugashi(),
         }),
@@ -10147,14 +10384,19 @@ async function handleRequest(req: Request): Promise<Response> {
         topIlovalar,
       };
 
-      const apiKey = Deno.env.get("GEMINI_API_KEY") || "";
-      let hisobot: any = null;
+      const hKalit = `${familyCode}:${childId}`;
+      const hEski = hisobotKesh.get(hKalit);
+      let hisobot: any = hEski && hEski.until > Date.now() ? hEski.h : null;
 
-      if (apiKey) {
-        const model = Deno.env.get("GEMINI_MODEL") || "gemini-3.6-flash";
+      // Hisobot kun davomida deyarli o'zgarmaydi, AI esa har ochilishda
+      // qaytadan chaqirilardi. Endi 6 soat eslab qolinadi va kuniga ko'pi
+      // bilan 3 marta yoziladi; undan keyin raqamlardan tuzilgan xulosa.
+      if (!hisobot && aiKalit() &&
+          (await sarfBandla(`ai-hisobot:${hKalit}`, familyCode, [{ dan: tashkentDayStartISO(), max: AI_HISOBOT_KUNLIK }])).ok &&
+          (await aiJamiBandla()).ok) {
         const prompt =
           `Sen O'zbekistondagi ota-onaga farzandi haqida HAFTALIK xulosa yozasan.\n\n` +
-          `Farzand ismi: ${nom}\n\n` +
+          `Farzandning ismi senga berilmaydi: ism kerak joyda aynan {ISM} deb yoz.\n\n` +
           `MA'LUMOT:\n` +
           `- Bu hafta diqqat bilan ishlagan vaqti: ${buHafta} daqiqa (${seansSoni} seans)\n` +
           `- O'tgan hafta: ${otganHafta} daqiqa\n` +
@@ -10185,32 +10427,32 @@ async function handleRequest(req: Request): Promise<Response> {
           `"xavf":"agar zo'ravonlik, o'ziga zarar, qo'rquv yoki majburlash belgisi bo'lsa qisqa izoh, aks holda bo'sh satr"}`;
 
         try {
-          const res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                contents: [{ role: "user", parts: [{ text: prompt }] }],
-                generationConfig: {
-                  temperature: 0.6,
-                  maxOutputTokens: 6144,
-                  responseMimeType: "application/json",
-                },
-              }),
-            }
-          );
-          const j = await res.json();
-          const text = (j?.candidates?.[0]?.content?.parts || [])
-            .filter((p: any) => p && typeof p.text === "string" && p.thought !== true)
-            .map((p: any) => p.text)
-            .join("");
+          const matnTuri = { type: "string" };
+          const j = await claudeSora({
+            tur: "haftalik_hisobot", xabarlar: [{ role: "user", content: prompt }], maxToken: 4096,
+            sxema: {
+              type: "object",
+              additionalProperties: false,
+              required: ["ozgarish", "yaxshi", "etibor", "savollar", "xavf"],
+              properties: {
+                ozgarish: matnTuri, yaxshi: matnTuri, etibor: matnTuri, xavf: matnTuri,
+                savollar: { type: "array", items: matnTuri },
+              },
+            },
+          });
+          if (j.xato) console.error("weekly_report AI:", j.xato);
+          if (j.kalitXatosi) await aiDownAlert(aiModel(), j.xato || "");
+          const text = j.matn;
 
           const tozalangan = text.replace(/```(?:json)?/gi, "").trim();
           const start = tozalangan.indexOf("{");
           const end = tozalangan.lastIndexOf("}");
           if (start >= 0 && end > start) {
-            hisobot = JSON.parse(tozalangan.slice(start, end + 1));
+            // Ism AI'ga yuborilmaydi — shu yerda, serverda qo'yiladi.
+            hisobot = JSON.parse(tozalangan.slice(start, end + 1), (_k, v) =>
+              typeof v === "string" ? v.replaceAll("{ISM}", nom) : v);
+            if (hisobotKesh.size > 500) hisobotKesh.clear();
+            hisobotKesh.set(hKalit, { until: Date.now() + 6 * 3600000, h: hisobot });
           }
         } catch (e) {
           console.error("weekly_report AI xatosi:", e instanceof Error ? e.message : e);
@@ -11110,6 +11352,10 @@ async function handleRequest(req: Request): Promise<Response> {
       }
 
       const devRecordedAt = olchovVaqti(payload.recordedAt);
+      // Internet yo'qligida yig'ilgan nuqtalar AVVAL yoziladi: hozirgi nuqta
+      // hudud bo'yicha tekshirilganda "oldingi nuqta" shulardan olinadi.
+      const oldingiQabul = await oflaynNuqtalar(actor!.familyCode, actor!.childId,
+        Array.isArray(payload.oldingi) ? payload.oldingi.filter((x: any) => x?.recordedAt !== payload.recordedAt) : []);
 
       await db.from("location_pings").insert({
         family_code: actor!.familyCode,
@@ -11122,15 +11368,16 @@ async function handleRequest(req: Request): Promise<Response> {
 
       // Geo-bildirishnoma OTA-ONAGA boradi. Ilgari u notifyAdmins() edi —
       // "maktabga yetdi" xabarini ota-ona emas, ilova admini olardi.
+      const devHolat: { tasdiqKerak?: boolean } = {};
       const devYangi = Date.now() - new Date(devRecordedAt).getTime() < 5 * 60 * 1000;
       const fired = devYangi
-        ? await evaluateGeofences(actor!.familyCode, actor!.childId, lat, lng, Number(payload.accuracyM) || null)
+        ? await evaluateGeofences(actor!.familyCode, actor!.childId, lat, lng, Number(payload.accuracyM) || null, devHolat)
         : [];
       for (const f of fired) {
         await notifyFamilyParents(actor!.familyCode, await geoXabar(actor!.familyCode, actor!.childId, f, lat, lng));
       }
 
-      return new Response(JSON.stringify({ ok: true, alerts: fired }), {
+      return new Response(JSON.stringify({ ok: true, alerts: fired, tasdiqKerak: devHolat.tasdiqKerak === true, oldingiQabul }), {
         status: 200, headers: { "Content-Type": "application/json" },
       });
     }
@@ -11689,7 +11936,10 @@ async function handleRequest(req: Request): Promise<Response> {
           ? actor!.familyCode
           : String(payload.familyCode || "").replace(/\D/g, "");
 
-      const alertMsg = `🎉 <b>FARZAND ULANDI!</b>\n\n👦 <b>Farzand:</b> ${tgEsc(childName)}\n🔑 <b>Oila Kodi:</b> <code>${tgEsc(shownCode)}</code>\n📅 <b>Vaqt:</b> ${tashkentVaqt(new Date().toISOString())}`;
+      const kim = actor!.kind === "telegram" ? `tg:${actor!.telegramId}` : actor!.childId;
+      if (!(await sarfBandla(`ulandi:${kim}`, "", [{ dan: soatOldin(), max: 3 }])).ok) return jsonRes({ ok: true });
+
+      const alertMsg = `🎉 <b>FARZAND ULANDI!</b>\n\n👦 <b>Farzand:</b> ${tgEsc(cleanName(childName))}\n🔑 <b>Oila Kodi:</b> <code>${tgEsc(shownCode.slice(0, 12))}</code>\n📅 <b>Vaqt:</b> ${tashkentVaqt(new Date().toISOString())}`;
 
       await notifyAdmins(alertMsg);
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
@@ -12254,6 +12504,9 @@ async function handleRequest(req: Request): Promise<Response> {
         let javob: string;
         if (r.ok && r.live) {
           javob = "🟢 <b>Jonli joylashuv yoqilgan</b> — farzandingiz joyi o'zi yangilanib turibdi. Bezovta qilmadim.";
+        } else if (r.ok && r.telefon) {
+          javob = "📡 <b>Farzandingiz telefoniga buyruq yetdi.</b>\n\n" +
+            "Yangi joylashuv odatda yarim daqiqa ichida paneldagi xaritada ko'rinadi.";
         } else if (r.ok && r.asked) {
           javob =
             "📨 <b>Farzandingizga so'rov yuborildi.</b>\n\n" +
@@ -12368,6 +12621,12 @@ async function handleRequest(req: Request): Promise<Response> {
         const bugun = toshkentKunBoshi(0);
         await sendMessage(chatId, await saytHisoboti(bugun, new Date(), "qalqonai.uz — bugun"));
         await sendMessage(chatId, await saytHisoboti(toshkentKunBoshi(7), bugun, "qalqonai.uz — oxirgi 7 kun"));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+
+      // O'sish voronkasi — faqat admin.
+      if (isAdmin && /^\/voronka\b/.test(text)) {
+        await sendMessage(chatId, await voronkaHisoboti());
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }
 
@@ -12653,7 +12912,7 @@ async function handleRequest(req: Request): Promise<Response> {
           const refChild = refChildMatch[2];
           await sendMessage(
             chatId,
-            `👋 <b>Xush kelibsiz!</b>\n\nFarzandingizning do'sti sizni Qalqon AI'ga taklif qildi.\n\nRo'yxatdan o'tib, administrator tasdig'ini olganingizdan so'ng <b>sizga ham, taklif qilgan oilaga ham +${REFERRAL_BONUS_DAYS_CHILD} kun Pro</b> beriladi.\n\nPastdagi tugmani bosing va oila ma'lumotlarini to'ldiring.`,
+            `👋 <b>Xush kelibsiz!</b>\n\nFarzandingizning do'sti sizni Qalqon AI'ga taklif qildi.\n\nRo'yxatdan o'tib, farzandingizni ulaganingizdan so'ng <b>sizga ham, taklif qilgan oilaga ham +${REFERRAL_BONUS_DAYS_CHILD} kun Pro</b> beriladi.\n\nPastdagi tugmani bosing va oila ma'lumotlarini to'ldiring.`,
             {
               inline_keyboard: [
                 [
@@ -12675,7 +12934,7 @@ async function handleRequest(req: Request): Promise<Response> {
           const refCode = refMatch[1];
           await sendMessage(
             chatId,
-            `👋 <b>Xush kelibsiz!</b>\n\nSizni Qalqon AI'ga bir oila taklif qildi. Ro'yxatdan o'tib, administrator tasdig'ini olganingizdan so'ng <b>sizga ham, taklif qilgan oilaga ham +${REFERRAL_BONUS_DAYS} kun Pro</b> beriladi.\n\nPastdagi tugmani bosing va oila ma'lumotlarini to'ldiring.`,
+            `👋 <b>Xush kelibsiz!</b>\n\nSizni Qalqon AI'ga bir oila taklif qildi. Ro'yxatdan o'tib, farzandingizni ulaganingizdan so'ng <b>sizga ham, taklif qilgan oilaga ham +${REFERRAL_BONUS_DAYS} kun Pro</b> beriladi.\n\nPastdagi tugmani bosing va oila ma'lumotlarini to'ldiring.`,
             {
               inline_keyboard: [
                 [
@@ -12793,6 +13052,24 @@ async function handleRequest(req: Request): Promise<Response> {
             },
           }),
         });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+
+      // Maxfiylik siyosati "/delete" ni va'da qiladi, lekin bot uni bilmasdi.
+      // O'chirishning o'zi panelda, tasdiq bilan — tasodifan bosib yuborilmasin.
+      if (text.startsWith("/delete")) {
+        const bola = await isPairedChild(chatId);
+        await sendMessage(
+          chatId,
+          lang === "ru"
+            ? (bola
+              ? "Чтобы отключиться: откройте панель и нажмите «Отключиться». Родители получат сообщение."
+              : "🗑 <b>Удаление аккаунта</b>\n\nОткройте панель → Настройки → «Удалить аккаунт». Все данные семьи удаляются сразу и без восстановления.")
+            : (bola
+              ? "Ulanishni to'xtatish uchun panelni och va «Ulanishni to'xtatish» tugmasini bos. Ota-onangga xabar boradi."
+              : "🗑 <b>Hisobni o'chirish</b>\n\nPanel → Sozlamalar → «Hisobni o'chirish». Oilaning barcha ma'lumoti darhol o'chadi va qaytarib bo'lmaydi."),
+          { inline_keyboard: [[{ text: lang === "ru" ? "📱 Открыть панель" : "📱 Panelni ochish", web_app: { url: `${miniAppUrl()}&lang=${lang}` } }]] },
+        );
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }
 

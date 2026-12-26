@@ -22,6 +22,11 @@ class PersistentGuardService : Service() {
     companion object {
         private const val CHANNEL_ID = "PARENTAL_GUARD_PERSISTENT_CHANNEL"
         private const val NOTIFICATION_ID = 9001
+
+        /** Xizmat hozir tirikmi — TelemetrySyncWorker shunga qarab qayta yoqadi. */
+        @Volatile
+        var ishlayapti = false
+            private set
     }
 
     override fun onCreate() {
@@ -72,12 +77,14 @@ class PersistentGuardService : Service() {
         // SharedPreferences'dagi "tezkor_gacha" dan olinadi — FCM buyrug'i
         // uni yozadi va xizmatni shu intent bilan qayta chaqiradi.
         JoylashuvKuzatuvchi.boshla(this)
+        ishlayapti = true
 
         // START_STICKY: Tizim xotira yetishmovchiligida o'ldirsa ham, xotira bo'shaganda qayta ishga tushiradi
         return START_STICKY
     }
 
     override fun onDestroy() {
+        ishlayapti = false
         JoylashuvKuzatuvchi.toxtat()
         super.onDestroy()
     }
