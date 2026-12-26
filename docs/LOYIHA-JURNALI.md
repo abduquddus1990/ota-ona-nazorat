@@ -58,6 +58,7 @@ Agent: merge'dan keyin deploy/log tekshiruvi · imzolangan AAB · Firebase push 
 
 ## Xronologiya (qisqa)
 
+- **2026-12-25 (sayt dizayni "Bitta stol, bir kun"):** faqat sayt yangilandi, ilovaga tegilmadi. Bosh sahifada uzun stol: uy kalitlari, darsliklar, to'p, SOS ochilgan telefon, kechki chiroq. Surilganda kamera keyingi buyumga yuradi — video yo'q, 6 bo'lak rasm (`site/assets/stol-*.webp`, telefon uchun `stol-t*.webp`) + CSS transform. Mikrofon va narx matnlari hozirgi holatga moslandi.
 - **2026-09:** Telegram bot + Mini App + Android; kirish oqimlari, joylashuv, geozonalar, xavfsizlik asoslari.
 - **2026-10-02…06:** "Tinch tong" dizayni, panel animatsiyasi, ona qo'shish, xarita B uslubi, haqiqiy statistika.
 - **2026-10-07…08:** pentest → xavfsizlik 1–2-bosqich (admin faqat ID, parolli kirish Telegramda tasdiqlanadi, yangi kirish/qurilma ogohlantirishlari, jurnal, avtomatik sinovlar).

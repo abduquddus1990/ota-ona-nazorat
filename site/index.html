@@ -7,192 +7,141 @@
 <meta name="description" content="Qalqon AI — ota-onalar uchun: farzand qayerdaligi, maktabga yetgani haqida xabar, SOS, ekran vaqti va AI repetitor. Yashirin kuzatuv emas — ochiq kelishuv.">
 <meta property="og:title" content="Qalqon AI — farzandingiz xavfsiz, siz xotirjam">
 <meta property="og:description" content="Maktabga yetdi, uyga qaytdi, SOS — barchasi Telegramingizga. Farzand bilan ochiq kelishuv asosida.">
-<meta property="og:image" content="https://qalqonai.uz/assets/qalqon-qoriqchi.webp">
+<meta property="og:image" content="https://qalqonai.uz/assets/ulashish.jpg">
 <meta property="og:url" content="https://qalqonai.uz/">
-<meta name="theme-color" content="#cfe4f4">
+<meta name="theme-color" content="#0b1a2c">
 <link rel="icon" href="assets/icon.png">
-<link rel="preload" as="image" href="assets/qalqon-qoriqchi.webp">
+<link rel="preload" as="image" href="assets/stol-0.webp" media="(min-aspect-ratio:1/1)">
+<link rel="preload" as="image" href="assets/stol-t0.webp" media="(max-aspect-ratio:1/1)">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
 <style>
-  :root {
-    --navy:#0f2a4a; --blue:#1d6fe0; --ice:#22b8e6; --ice-soft:#e3f6fd;
-    --ink:#0f2a4a; --muted:#4f6684; --line:#dbe6f0; --card:#ffffffd9; --ok:#12a150; --okbg:#e6f6ec; --sos:#e5484d;
-  }
+  :root { --tun:#0b1a2c; --karta:#12263d; --chiziq:#ffffff2b; --oq:#fff; --xira:#c3d1df; --suv:#22d3ee; --siyoh:#0f2a4a; --g:max(4vw,20px); }
   * { box-sizing:border-box; }
   html { scroll-behavior:smooth; }
-  body { margin:0; color:var(--ink); background:#e9f3fa;
-    font:500 16px/1.6 "Nunito", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { margin:0; color:var(--oq); background:var(--tun); overflow-x:clip; font:600 17px/1.55 "Nunito", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   img { max-width:100%; display:block; }
-  a { color:var(--blue); }
-  .wrap { max-width:1180px; margin:0 auto; padding-inline:24px; }
+  a { color:var(--suv); }
+  h1, h2, h3, p { margin:0; }
+  h1, h2 { font-weight:900; letter-spacing:-.022em; line-height:1.06; text-wrap:balance; }
+  :focus-visible { outline:3px solid var(--suv); outline-offset:3px; border-radius:6px; }
+  .wrap { max-width:1240px; margin:0 auto; padding-inline:var(--g); }
 
   [data-lang] { display:none; }
   [data-lang].on { display:block; }
   span[data-lang].on, small[data-lang].on { display:inline; }
 
-  /* Navigatsiya */
-  .top { position:absolute; z-index:20; left:0; right:0; top:0; }
-  .bar { display:flex; align-items:center; justify-content:space-between; gap:16px; padding-block:22px; }
-  .logo { display:flex; align-items:center; gap:11px; text-decoration:none; color:var(--navy); font-weight:900; font-size:20px; }
-  .logo img { width:40px; height:40px; border-radius:12px; box-shadow:0 6px 16px #0f2a4a26; }
-  .links { display:flex; align-items:center; gap:30px; font-size:13px; font-weight:800; letter-spacing:.14em; text-transform:uppercase; }
-  .links a { color:#33507a; text-decoration:none; }
-  .links a:hover { color:var(--navy); }
-  .langbar { display:flex; gap:2px; background:#ffffffaa; border:1px solid #fff; border-radius:999px; padding:3px; }
-  .langbar button { appearance:none; border:0; background:transparent; cursor:pointer; font:800 12.5px/1 inherit; font-family:inherit; color:#4f6684; padding:8px 11px; border-radius:999px; letter-spacing:0; }
-  .langbar button[aria-pressed="true"] { background:var(--navy); color:#fff; }
+  /* Tepa */
+  .top { position:fixed; z-index:30; left:0; right:0; top:0; transition:background .3s; }
+  .past .top { background:var(--tun); }
+  .bar { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:18px var(--g); }
+  .logo { display:flex; align-items:center; gap:11px; text-decoration:none; color:#fff; font-weight:900; font-size:19px; white-space:nowrap; }
+  .logo img { width:38px; height:38px; border-radius:11px; }
+  .links { display:flex; align-items:center; gap:26px; font-size:15px; font-weight:800; }
+  .links a { color:#fff; text-decoration:none; }
+  .links a:hover { text-decoration:underline; text-underline-offset:6px; }
+  .links .botga { order:3; background:#fff; color:var(--siyoh); padding:11px 17px; border-radius:9px; white-space:nowrap; }
+  .langbar { display:flex; }
+  .langbar button { border:0; background:none; cursor:pointer; font:800 14px/1 inherit; font-family:inherit; color:#ffffffc4; padding:14px 8px; }
+  .langbar button[aria-pressed="true"] { color:#fff; text-decoration:underline; text-decoration-thickness:2px; text-underline-offset:6px; }
 
-  /* Hero: studiya */
-  .hero { position:relative; overflow:hidden; min-height:min(100vh, 900px);
-    background: radial-gradient(80% 90% at 70% 35%, #ffffff 0%, #e4f1fb 35%, #b9d8ee 75%, #9cc4e3 100%); }
-  .hero::after { content:""; position:absolute; left:0; right:0; bottom:0; height:30%; background:linear-gradient(180deg,#ffffff00,#ffffff70 45%,#e9f3fa); pointer-events:none; }
-  .hero-in { position:relative; z-index:5; min-height:min(100vh,900px); display:flex; align-items:center; }
-  .copy { width:min(500px, 42%); padding-block:120px 80px; }
-  .kicker { display:inline-block; font-size:13px; font-weight:900; color:#0b6a88; background:#ffffffb0; padding:7px 14px; border-radius:999px; }
-  h1 { font-size:clamp(36px, 4vw, 58px); line-height:1.05; margin:18px 0; font-weight:900; letter-spacing:-.01em; }
-  h1 em { font-style:normal; color:var(--blue); }
-  .lead { font-size:18.5px; color:#3d5675; margin:0 0 30px; max-width:30em; }
-  .ctas { display:flex; align-items:center; gap:20px; flex-wrap:wrap; }
-  .btn { display:inline-flex; align-items:center; gap:10px; font-weight:900; font-size:16px; padding:15px 24px; border-radius:15px; text-decoration:none; transition:transform .15s, box-shadow .15s; }
-  .btn.dark { background:var(--navy); color:#fff; box-shadow:0 14px 30px #0f2a4a40; }
-  .btn.dark:hover { transform:translateY(-2px); box-shadow:0 18px 36px #0f2a4a4d; }
-  .ghost { color:var(--navy); font-weight:800; text-decoration:none; }
-  .soon { margin-top:16px; font-size:13.5px; color:#5b7290; }
-
-  .stage { position:absolute; z-index:2; right:0; top:11%; width:52%; height:80%; perspective:1600px; }
-  .scr { position:absolute; width:30%; aspect-ratio:360/740; border-radius:14%/7%; overflow:hidden; box-shadow:0 40px 80px #0f2a4a3d;
-    -webkit-box-reflect: below 8px linear-gradient(transparent 72%, #ffffff50); }
-  .scr img { width:100%; height:100%; object-fit:cover; }
-  .s1 { left:3%; top:11%; transform:rotateY(28deg) rotateZ(-2deg) translateZ(-120px); }
-  .s2 { left:26%; top:4%; transform:rotateY(22deg) translateZ(-40px); }
-  .s3 { left:49%; top:13%; transform:rotateY(16deg) translateZ(40px); }
-  .wolf { position:absolute; z-index:4; right:1%; bottom:5%; height:72%; width:auto; filter:drop-shadow(0 30px 40px #0f2a4a40); }
-  .note { position:absolute; z-index:6; display:flex; gap:12px; align-items:center; padding:12px 16px; border-radius:16px;
-    background:#ffffffe0; border:1px solid #fff; box-shadow:0 20px 40px #0f2a4a26; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
-  .note i { font-style:normal; width:38px; height:38px; border-radius:12px; display:grid; place-items:center; font-size:19px; flex:none; }
-  .note b { display:block; font-size:14.5px; line-height:1.2; }
-  .note b[data-lang] { display:none; }
-  .note b[data-lang].on { display:block; }
-  .note small { color:#5b6b80; font-size:12.5px; }
-  .n1 { right:23%; top:13%; } .n1 i { background:var(--okbg); }
-  .n2 { right:3%; top:19%; } .n2 i { background:var(--ice-soft); }
-
-  @keyframes suz { 0%,100% { translate:0 0; } 50% { translate:0 -10px; } }
-  .s1 { animation:suz 8s ease-in-out -2s infinite; }
-  .s2 { animation:suz 7s ease-in-out infinite; }
-  .s3 { animation:suz 6.5s ease-in-out -4s infinite; }
-  .n1 { animation:suz 5s ease-in-out -1s infinite; }
-  .n2 { animation:suz 6s ease-in-out -3s infinite; }
-  @keyframes kel { from { opacity:0; transform:translateY(14px); } to { opacity:1; transform:none; } }
-  .copy > div.on > * { animation:kel .7s ease both; }
-  .copy > div.on > *:nth-child(2) { animation-delay:.08s; }
-  .copy > div.on > *:nth-child(3) { animation-delay:.16s; }
-  .copy > div.on > *:nth-child(4) { animation-delay:.24s; }
-  @media (prefers-reduced-motion: reduce) { * { animation:none !important; } }
-
-  /* Bo'limlar */
-  section { padding-block:84px; }
-  .eyebrow { font-size:13px; font-weight:900; letter-spacing:.18em; text-transform:uppercase; color:var(--blue); }
-  h2 { font-size:clamp(28px, 3.4vw, 42px); line-height:1.12; margin:10px 0 12px; font-weight:900; }
-  .sub { color:var(--muted); font-size:17.5px; max-width:40em; margin:0 0 40px; }
-
-  .steps { display:grid; grid-template-columns:repeat(3,1fr); gap:22px; }
-  .step { position:relative; background:var(--card); border:1px solid #fff; border-radius:26px; padding:30px 26px 26px; box-shadow:0 20px 50px #0f2a4a14; }
-  .step .num { font-size:64px; font-weight:900; line-height:1; color:#dbe9f6; position:absolute; right:22px; top:16px; }
-  .step .ic { width:54px; height:54px; border-radius:16px; display:grid; place-items:center; font-size:26px; background:linear-gradient(135deg,#e3f6fd,#dbe8ff); margin-bottom:16px; }
-  .step h3 { margin:0 0 8px; font-size:20px; }
-  .step p { margin:0; color:var(--muted); }
-
-  .band { background:linear-gradient(180deg,#e9f3fa 0%, #ffffff 100%); }
-  .feats { display:grid; grid-template-columns:repeat(3,1fr); gap:20px; }
-  .feat { background:#fff; border:1px solid var(--line); border-radius:24px; padding:26px; transition:transform .2s, box-shadow .2s; }
-  .feat:hover { transform:translateY(-4px); box-shadow:0 24px 50px #0f2a4a14; }
-  .feat .ic { width:52px; height:52px; border-radius:16px; display:grid; place-items:center; font-size:25px; background:var(--ice-soft); margin-bottom:14px; }
-  .feat h3 { margin:0 0 6px; font-size:19px; }
-  .feat p { margin:0; color:var(--muted); font-size:15.5px; }
-  .feat.new { border-color:var(--ice); box-shadow:0 0 0 4px #22b8e622; }
-  .tag { display:inline-block; font-size:11px; font-weight:900; background:var(--ice); color:#fff; padding:2px 9px; border-radius:999px; margin-left:6px; vertical-align:3px; }
-
-  .split { display:grid; grid-template-columns:1.05fr .95fr; gap:56px; align-items:center; }
-  .studio { position:relative; border-radius:32px; min-height:440px; overflow:hidden;
-    background: radial-gradient(80% 90% at 50% 30%, #ffffff 0%, #e4f1fb 45%, #b9d8ee 100%); }
-  .studio .scr { width:34%; top:10%; }
-  .studio .p-a { left:13%; transform:perspective(1200px) rotateY(20deg) rotateZ(-3deg); }
-  .studio .p-b { left:53%; transform:perspective(1200px) rotateY(-18deg) rotateZ(3deg); }
-  .studio .link { position:absolute; left:50%; top:46%; transform:translate(-50%,-50%); z-index:5; background:#fff; border-radius:999px; padding:10px 16px; font-weight:900; font-size:14px; box-shadow:0 14px 30px #0f2a4a2a; white-space:nowrap; }
-  .checks { list-style:none; padding:0; margin:22px 0 0; }
-  .checks li { padding:8px 0 8px 36px; position:relative; color:#2c4466; }
-  .checks li::before { content:"✓"; position:absolute; left:0; top:8px; width:24px; height:24px; border-radius:8px; background:var(--okbg); color:var(--ok); font-weight:900; display:grid; place-items:center; font-size:14px; }
-
-  .trust { display:grid; grid-template-columns:1fr 1fr; gap:22px; }
-  .panel { border-radius:26px; padding:30px; }
-  .panel.yes { background:#eefaf3; }
-  .panel.no { background:#fff4ec; }
-  .panel h3 { margin:0 0 12px; font-size:20px; }
-  .panel ul { list-style:none; margin:0; padding:0; }
-  .panel li { padding:7px 0 7px 30px; position:relative; }
-  .panel.yes li::before { content:"✓"; position:absolute; left:0; color:var(--ok); font-weight:900; }
-  .panel.no li::before { content:"✕"; position:absolute; left:0; color:var(--sos); font-weight:900; }
-
-  details { background:#fff; border:1px solid var(--line); border-radius:18px; padding:18px 22px; margin-bottom:12px; }
-  summary { cursor:pointer; font-weight:900; font-size:17px; list-style:none; display:flex; justify-content:space-between; gap:16px; }
-  summary::-webkit-details-marker { display:none; }
-  summary::after { content:"+"; color:var(--blue); font-size:22px; line-height:1; }
-  details[open] summary::after { content:"–"; }
-  details p { margin:12px 0 0; color:var(--muted); }
-
-  .final { position:relative; overflow:hidden; border-radius:36px; padding:64px 56px; color:#fff;
-    background: radial-gradient(70% 120% at 85% 20%, #2b6fd6 0%, #123a6b 45%, #0b1f3b 100%); }
-  .final > * { position:relative; z-index:1; }
-  .final h2 { color:#fff; max-width:14em; }
-  .final p { color:#c7d8ee; max-width:30em; margin:0 0 28px; font-size:17.5px; }
-  .final .btn { background:#fff; color:var(--navy); }
-  .final img { position:absolute; z-index:0; right:6%; top:8%; height:130%; width:auto; filter:drop-shadow(0 30px 50px #0008); }
-
-  footer { padding-block:40px 56px; color:#5b7290; font-size:14px; }
-  .foot { display:flex; justify-content:space-between; gap:18px; flex-wrap:wrap; }
-  .foot nav a { margin-right:18px; color:#5b7290; }
-  .ijtimoiy { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
-  .ijtimoiy a { background:#fff; border-radius:999px; padding:8px 14px; font-weight:800; color:#0f2a4a; text-decoration:none; box-shadow:0 6px 16px -10px rgba(15,42,74,.4); }
-
-  /* Planshet va telefon */
-  @media (max-width: 1000px) {
-    .links > a { display:none; }
-    .feats { grid-template-columns:repeat(2,1fr); }
-    .split { grid-template-columns:1fr; }
-    .final img { opacity:.25; }
+  /* Stol. --b: 1 metr necha svh; markazlar strip.py dagi joylashuvga mos. */
+  #film { height:320vh; height:320svh; }
+  #ekran { --i:0; --t:1.35s; --e:cubic-bezier(.55,.02,.2,1); --m:calc(100svh/.44); --el:.8; --boshi:.88; --o:68vw; position:sticky; top:0; height:100vh; height:100svh; overflow:hidden; contain:strict; background:linear-gradient(#6f8396 30%,#3b2a20 30%,#5a4334 60%,#2a1d16); }
+  .devor { position:absolute; left:0; top:0; height:62%; width:260vw; will-change:transform; transform:translate3d(calc(-40vw*var(--i)),0,0); transition:transform var(--t) var(--e); background:linear-gradient(90deg,#8d5f49 0,#a57a62 13%,#97999b 34%,#7f9bb0 52%,#76848f 62%,#94624c 76%,#3b3145 86%,#0d1830 97%); }
+  .devor::after { content:""; position:absolute; inset:0; background:linear-gradient(#07122266,#07122200 70%,#0712223d); }
+  .stol { position:absolute; left:0; top:0; height:100%; width:1px; will-change:transform; transform:translate3d(calc(var(--o) - var(--m)*(var(--boshi) + var(--el)*var(--i))),var(--y,0),0); transition:transform var(--t) var(--e); }
+  .stol picture { position:absolute; top:0; height:100%; left:calc(var(--m)*var(--el)*var(--n)); visibility:hidden; will-change:transform; }
+  .stol picture.bor { visibility:visible; }
+  .stol img { height:100%; width:auto; max-width:none; }
+  .soya { position:absolute; inset:0; pointer-events:none; background:linear-gradient(#07122299,#07122200 22%), linear-gradient(90deg,#071222b8,#07122200 56%), linear-gradient(#07122200 64%,#071222cc); }
+  .matn { position:absolute; left:var(--g); top:47%; width:min(620px,44vw); opacity:0; visibility:hidden; transform:translate3d(0,calc(-50% + 26px),0); transition:opacity .2s, transform 0s .25s, visibility 0s .25s; }
+  .matn.on { opacity:1; visibility:visible; transform:translate3d(0,-50%,0); transition:opacity .45s var(--kut,.1s), transform .7s cubic-bezier(.2,.8,.2,1) var(--kut,.1s), visibility 0s; }
+  .matn h1, .matn h2 { font-size:clamp(33px,min(5vw,10svh),84px); }
+  .matn p { margin-top:16px; font-size:clamp(17px,1.45vw,22px); max-width:25em; }
+  .matn .soat { margin:0 0 6px; font-weight:800; font-size:clamp(19px,1.7vw,26px); }
+  .tugmalar { display:flex; align-items:center; gap:24px; flex-wrap:wrap; margin-top:26px; }
+  .btn { display:inline-flex; align-items:center; min-height:54px; padding:0 24px; border-radius:10px; background:var(--suv); color:var(--siyoh); font-weight:900; font-size:18px; text-decoration:none; }
+  .btn:hover { background:#fff; }
+  .ikkinchi { color:#fff; font-weight:800; text-underline-offset:6px; padding:12px 0; }
+  .bekatlar { position:absolute; left:var(--g); right:var(--g); bottom:max(22px,env(safe-area-inset-bottom)); display:flex; }
+  .bekatlar button { flex:1; text-align:left; border:0; border-top:3px solid #ffffff59; background:none; color:#ffffffd9; font:800 16px/1 inherit; font-family:inherit; padding:14px 0 12px; cursor:pointer; }
+  .bekatlar button:hover, .bekatlar [aria-current] { color:#fff; }
+  .iz { position:absolute; left:0; top:0; height:3px; width:20%; background:var(--suv); transition:transform var(--t) var(--e); transform:translateX(calc(100%*var(--i))); }
+  @media (max-aspect-ratio:1/1) {
+    #ekran { --m:calc(103svh/.64); --el:.44; --boshi:.375; --o:50vw; }
+    .stol { top:-3svh; height:103svh; }
+    #ekran[data-i="0"] { --y:-7svh; } .ikkinchi { display:none; }
+    .soya { background:linear-gradient(#07122299,#07122200 16%), linear-gradient(#07122200 46%,#071222d9 74%,#071222 100%); }
+    .matn, .matn.on { top:auto; bottom:98px; width:auto; right:var(--g); } .matn { transform:translate3d(0,24px,0); } .matn.on { transform:none; }
+    .matn h1, .matn h2 { font-size:clamp(32px,8.6vw,60px); } .matn p { margin-top:9px; } .tugmalar { margin-top:16px; gap:18px; }
   }
-  @media (max-width: 760px) {
-    .wrap { padding-inline:20px; }
-    .hero, .hero-in { min-height:auto; }
-    .hero-in { display:block; padding-top:calc(84px + 42vh); }
-    .copy { width:auto; padding-block:0 56px; }
-    h1 { font-size:34px; }
-    .lead { font-size:16px; }
-    .stage { left:-6vw; right:auto; top:84px; width:112vw; height:42vh; }
-    .scr { width:31%; }
-    .wolf { right:-2%; bottom:auto; top:96px; height:40vh; }
-    .n1 { right:auto; left:16px; top:calc(84px + 30vh); }
-    .n2 { display:none; }
-    section { padding-block:60px; }
-    .steps, .feats, .trust { grid-template-columns:1fr; }
-    .studio { min-height:340px; }
-    .final { padding:44px 26px; }
+
+  /* Pastki qism */
+  section { padding-block:clamp(64px,8vw,112px); }
+  main section { scroll-margin-top:40px; }
+  .eyebrow { display:none; }
+  h2 { font-size:clamp(31px,3.9vw,56px); max-width:19em; }
+  .sub { color:var(--xira); font-size:18px; max-width:38em; margin:16px 0 40px; }
+  .band { background:var(--karta); }
+  .step, .feat { border-top:1px solid var(--chiziq); padding:24px 0; }
+  .step { display:grid; grid-template-columns:70px 1fr 1.4fr; gap:8px 28px; align-items:baseline; }
+  .step .num { font-size:30px; font-weight:900; color:var(--suv); line-height:1; }
+  .step h3, .feat h3 { font-size:clamp(20px,1.9vw,27px); line-height:1.2; font-weight:900; }
+  .step p, .feat p { color:var(--xira); }
+  .feats { display:grid; grid-template-columns:1fr 1fr; column-gap:64px; }
+  .feat p { margin-top:8px; }
+  .tag { font-size:13px; color:var(--siyoh); background:var(--suv); border-radius:5px; padding:2px 7px; vertical-align:3px; }
+  .split { display:grid; grid-template-columns:1fr 1fr; gap:64px; align-items:center; }
+  .studio { position:relative; min-height:540px; overflow:hidden; border-radius:12px; background:url(assets/stol-3.webp) 40% 50%/cover; }
+  .studio .scr { position:absolute; width:38%; max-width:230px; aspect-ratio:360/740; border-radius:26px; border:5px solid #06090d; overflow:hidden; }
+  .scr img { width:100%; height:100%; object-fit:cover; }
+  .studio .p-a { left:9%; top:7%; } .studio .p-b { right:9%; bottom:7%; }
+  .studio .link { display:none; }
+  .checks { list-style:none; padding:0; margin:26px 0 0; }
+  .checks li, .panel li { border-top:1px solid var(--chiziq); padding:13px 0; }
+  .trust { display:grid; grid-template-columns:1fr 1fr; gap:64px; }
+  .panel h3 { font-size:22px; margin-bottom:12px; }
+  .panel ul { list-style:none; margin:0; padding:0; }
+  details { border-top:1px solid var(--chiziq); }
+  details:last-of-type { border-bottom:1px solid var(--chiziq); }
+  h2 + details { margin-top:34px; }
+  summary { cursor:pointer; min-height:70px; display:flex; align-items:center; justify-content:space-between; gap:18px; font-weight:900; font-size:clamp(18px,1.6vw,22px); line-height:1.25; list-style:none; }
+  summary::-webkit-details-marker { display:none; }
+  summary::after { content:"+"; color:var(--suv); font-size:28px; line-height:1; }
+  details[open] summary::after { content:"–"; }
+  details p { color:var(--xira); padding-bottom:24px; }
+  .final { position:relative; overflow:hidden; border-radius:12px; min-height:480px; padding:clamp(28px,5vw,64px); display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-end; background:linear-gradient(90deg,#07162ad9,#07162a33 70%), url(assets/stol-oxir.webp) 60% 50%/cover; }
+  .final > * { position:relative; }
+  .final h2 { max-width:12em; }
+  .final p { max-width:30em; margin:14px 0 26px; }
+  .final img { position:absolute; right:5%; bottom:-14%; height:104%; width:auto; }
+  footer { padding-block:36px 56px; color:var(--xira); font-size:15px; }
+  footer a { color:var(--xira); display:inline-flex; align-items:center; min-height:44px; margin-right:20px; }
+  .foot { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+
+  @media (max-width:1000px) { .links > a:not(.botga) { display:none; } .split { grid-template-columns:1fr; } .step { grid-template-columns:44px 1fr; } .step p { grid-column:2; } }
+  @media (max-width:760px) {
+    .bar { padding-block:12px; gap:8px; } .links { gap:8px; } .logo { font-size:17px; gap:8px; } .logo img { width:34px; height:34px; } .links .botga { display:none; }
+    .bekatlar button { font-size:0; padding:0; height:44px; } .bekatlar [aria-current] { font-size:16px; overflow:visible; white-space:nowrap; } .bekatlar [data-bor="4"] { text-align:right; direction:rtl; }
+    .feats, .trust { grid-template-columns:1fr; gap:0; } .trust { gap:36px; } .studio { min-height:470px; }
     .final img { display:none; }
   }
+  @media (max-height:480px) { .matn p:not(.soat) { font-size:15px; margin-top:6px; } .tugmalar { margin-top:10px; } .ikkinchi { display:none; } .bekatlar button { padding:8px 0 4px; } }
+  @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } .devor, .stol, .iz { transition:none; } .matn, .matn.on { transition:opacity .2s; } }
 </style>
 </head>
 <body>
 
 <header class="top">
-  <div class="wrap bar">
+  <div class="bar">
     <a class="logo" href="/"><img src="assets/icon.png" alt="">Qalqon AI</a>
     <nav class="links">
       <a href="#imkoniyatlar"><span data-lang="uz">Imkoniyatlar</span><span data-lang="ru">Возможности</span><span data-lang="en">Features</span></a>
       <a href="#qanday"><span data-lang="uz">Qanday ishlaydi</span><span data-lang="ru">Как работает</span><span data-lang="en">How it works</span></a>
       <a href="#savollar"><span data-lang="uz">Savollar</span><span data-lang="ru">Вопросы</span><span data-lang="en">FAQ</span></a>
+      <a class="botga" href="https://t.me/qalqon_aibot"><span data-lang="uz">Botni ochish</span><span data-lang="ru">Открыть бота</span><span data-lang="en">Open the bot</span></a>
       <div class="langbar" role="group" aria-label="Til">
         <button type="button" data-set="uz" aria-pressed="false">UZ</button>
         <button type="button" data-set="ru" aria-pressed="false">RU</button>
@@ -202,47 +151,42 @@
   </div>
 </header>
 
-<!-- ======================================================= HERO -->
-<div class="hero">
-  <div class="stage" aria-hidden="true">
-    <div class="scr s1"><img src="assets/ilova-2.webp" alt="" width="360" height="740"></div>
-    <div class="scr s2"><img src="assets/ilova-1.webp" alt="" width="360" height="740"></div>
-    <div class="scr s3"><img src="assets/ilova-3.webp" alt="" width="360" height="740"></div>
-  </div>
-  <img class="wolf" src="assets/qalqon-qoriqchi.webp" alt="Qalqon AI qo'riqchisi — qalqonli bo'ri" width="646" height="1208">
-  <div class="note n1" aria-hidden="true"><i>🏫</i><span>
-    <b data-lang="uz">Maktabga yetdi</b><b data-lang="ru">Дошла до школы</b><b data-lang="en">Reached school</b>
-    <small>Madina · 08:05</small></span></div>
-  <div class="note n2" aria-hidden="true"><i>📍</i><span>
-    <b data-lang="uz">Hozir: maktabda</b><b data-lang="ru">Сейчас: в школе</b><b data-lang="en">Now: at school</b>
-    <small data-lang="uz">±12 m · 2 daq oldin</small><small data-lang="ru">±12 м · 2 мин назад</small><small data-lang="en">±12 m · 2 min ago</small></span></div>
-
-  <div class="wrap hero-in">
-    <div class="copy">
-      <div data-lang="uz">
-        <span class="kicker">Ota-onalar uchun · Telegram va Android</span>
-        <h1>Farzandingiz <em>maktabga yetdi</em> — siz buni darhol bilasiz.</h1>
-        <p class="lead">Qayerdaligi, uyga va maktabga kirib-chiqishi, SOS va ekran vaqti — bitta xotirjam ilovada. Yashirin kuzatuv emas, farzand bilan ochiq kelishuv.</p>
-        <div class="ctas"><a class="btn dark" href="https://t.me/qalqon_aibot">✈️ Telegram botda boshlash</a><a class="ghost" href="#qanday">Qanday ishlaydi ↓</a></div>
-        <div class="soon">Android ilova — tez orada Google Play'da</div>
-      </div>
-      <div data-lang="ru">
-        <span class="kicker">Для родителей · Telegram и Android</span>
-        <h1>Ребёнок <em>дошёл до школы</em> — вы узнаёте сразу.</h1>
-        <p class="lead">Где он сейчас, когда пришёл в школу и вернулся домой, SOS и экранное время — в одном спокойном приложении. Не тайная слежка, а открытая договорённость с ребёнком.</p>
-        <div class="ctas"><a class="btn dark" href="https://t.me/qalqon_aibot">✈️ Начать в Telegram</a><a class="ghost" href="#qanday">Как это работает ↓</a></div>
-        <div class="soon">Android-приложение — скоро в Google Play</div>
-      </div>
-      <div data-lang="en">
-        <span class="kicker">For parents · Telegram and Android</span>
-        <h1>Your child <em>reached school</em> — and you know right away.</h1>
-        <p class="lead">Where they are, when they arrive at school or home, SOS and screen time — in one calm app. Not secret surveillance, but an open agreement with your child.</p>
-        <div class="ctas"><a class="btn dark" href="https://t.me/qalqon_aibot">✈️ Start in Telegram</a><a class="ghost" href="#qanday">How it works ↓</a></div>
-        <div class="soon">Android app — coming soon to Google Play</div>
-      </div>
-    </div>
-  </div>
-</div>
+<!-- ======================================================= STOL
+     Bitta uzun stol: pastga surilganda kamera buyumdan buyumga yuradi.
+     Video yo'q: 6 bo'lak rasm (assets/stol-*.webp, telefon uchun stol-t*.webp)
+     bitta transform bilan suriladi, orqa devor sekinroq yuradi (chuqurlik).
+     Madina va vaqtlar — namuna. -->
+<div id="film"><div id="ekran" data-i="0">
+  <div class="devor"></div>
+  <div class="stol" role="img" aria-label="Stol ustida bir kun: uy kalitlari, darsliklar, futbol to'pi, SOS ochilgan telefon, chiroq va choy"><picture style="--n:0"><source media="(max-aspect-ratio:1/1)" srcset="assets/stol-t0.webp"><img src="assets/stol-0.webp" alt="" decoding="async" fetchpriority=high></picture><picture style="--n:1"><source media="(max-aspect-ratio:1/1)" srcset="assets/stol-t1.webp"><img src="assets/stol-1.webp" alt="" decoding="async" fetchpriority=high></picture><picture style="--n:2"><source media="(max-aspect-ratio:1/1)" srcset="assets/stol-t2.webp"><img src="assets/stol-2.webp" alt="" decoding="async"></picture><picture style="--n:3"><source media="(max-aspect-ratio:1/1)" srcset="assets/stol-t3.webp"><img src="assets/stol-3.webp" alt="" decoding="async"></picture><picture style="--n:4"><source media="(max-aspect-ratio:1/1)" srcset="assets/stol-t4.webp"><img src="assets/stol-4.webp" alt="" decoding="async"></picture><picture style="--n:5"><source media="(max-aspect-ratio:1/1)" srcset="assets/stol-t5.webp"><img src="assets/stol-5.webp" alt="" decoding="async"></picture></div>
+  <div class="soya"></div>
+    <article class="matn on" data-i="0">
+      <div data-lang="uz"><p class="soat">07:36</p><h1>Farzandingiz uydan chiqdi</h1><p>Shu zahoti xabar oldingiz. Yo'lini xaritada ko'rib turasiz, yetib borgach o'zi o'chadi.</p><div class="tugmalar"><a class="btn" href="https://t.me/qalqon_aibot">Telegramda boshlash</a><a class="ikkinchi" href="#qanday">Qanday ishlaydi</a></div></div>
+      <div data-lang="ru"><p class="soat">07:36</p><h1>Ребёнок вышел из дома</h1><p>Вы узнали об этом сразу. Маршрут виден на карте, а по прибытии всё выключается само.</p><div class="tugmalar"><a class="btn" href="https://t.me/qalqon_aibot">Начать в Telegram</a><a class="ikkinchi" href="#qanday">Как это работает</a></div></div>
+      <div data-lang="en"><p class="soat">07:36</p><h1>Your child has left home</h1><p>You knew right away. Follow the route on the map; it switches off on arrival.</p><div class="tugmalar"><a class="btn" href="https://t.me/qalqon_aibot">Start in Telegram</a><a class="ikkinchi" href="#qanday">How it works</a></div></div>
+    </article>
+    <article class="matn" data-i="1">
+      <div data-lang="uz"><p class="soat">08:05</p><h2>Maktabga yetib bordi</h2><p>Telegramga xabar keldi. Ilovani ochsangiz, birinchi qatorda: “Madina maktabda”.</p></div>
+      <div data-lang="ru"><p class="soat">08:05</p><h2>Уже в школе</h2><p>Сообщение пришло в Telegram. В приложении первой строкой: «Мадина в школе».</p></div>
+      <div data-lang="en"><p class="soat">08:05</p><h2>Safely at school</h2><p>The message is in Telegram. First line in the app: “Madina is at school”.</p></div>
+    </article>
+    <article class="matn" data-i="2">
+      <div data-lang="uz"><p class="soat">15:00</p><h2>To'garakka ham yetdi</h2><p>Hududlarni xaritada o'zingiz belgilaysiz. Kirsa ham, chiqsa ham xabar keladi.</p></div>
+      <div data-lang="ru"><p class="soat">15:00</p><h2>И на кружке тоже</h2><p>Зоны на карте вы отмечаете сами. Сообщение приходит и при входе, и при выходе.</p></div>
+      <div data-lang="en"><p class="soat">15:00</p><h2>At the club, too</h2><p>You mark the zones on the map yourself. A message comes on every arrival and departure.</p></div>
+    </article>
+    <article class="matn" data-i="3">
+      <div data-lang="uz"><p class="soat">18:10</p><h2>Yordam bir bosishda</h2><p>SOS yoki “Olib keting” xabari joylashuvi bilan otaga ham, onaga ham bir vaqtda boradi.</p></div>
+      <div data-lang="ru"><p class="soat">18:10</p><h2>Помощь в одно касание</h2><p>SOS или «Заберите меня» приходит папе и маме одновременно, вместе с геолокацией.</p></div>
+      <div data-lang="en"><p class="soat">18:10</p><h2>Help in one tap</h2><p>SOS or “Pick me up” reaches both parents at once, with location.</p></div>
+    </article>
+    <article class="matn" data-i="4">
+      <div data-lang="uz"><p class="soat">21:30</p><h2>Hamma uyda</h2><p>Bugun ekranda 1 soat 40 daqiqa. Qaysi ilovada qancha vaqt o'tganini birga ko'rasiz.</p></div>
+      <div data-lang="ru"><p class="soat">21:30</p><h2>Все дома</h2><p>Сегодня у экрана 1 час 40 минут. Вместе видно, на что ушло время.</p></div>
+      <div data-lang="en"><p class="soat">21:30</p><h2>Everyone is home</h2><p>1 hour 40 minutes of screen time today. See together where it went.</p></div>
+    </article>
+  <nav class="bekatlar" aria-label="Bo'limlar"><button type="button" data-bor="0" aria-current=step><span data-lang="uz">Uy</span><span data-lang="ru">Дом</span><span data-lang="en">Home</span></button><button type="button" data-bor="1"><span data-lang="uz">Maktab</span><span data-lang="ru">Школа</span><span data-lang="en">School</span></button><button type="button" data-bor="2"><span data-lang="uz">To'garak</span><span data-lang="ru">Кружок</span><span data-lang="en">Club</span></button><button type="button" data-bor="3"><span data-lang="uz">SOS</span><span data-lang="ru">SOS</span><span data-lang="en">SOS</span></button><button type="button" data-bor="4"><span data-lang="uz">Kech</span><span data-lang="ru">Вечер</span><span data-lang="en">Evening</span></button><i class="iz"></i></nav>
+</div></div>
 
 <!-- ======================================================= O'ZBEKCHA -->
 <main data-lang="uz">
@@ -251,9 +195,9 @@
     <h2>Uch qadam — va ertaga ertalab birinchi xabar</h2>
     <p class="sub">Murakkab sozlash yo'q. O'rtacha 5 daqiqa.</p>
     <div class="steps">
-      <div class="step"><span class="num">1</span><div class="ic">✈️</div><h3>Botni oching</h3><p>Telegramda @qalqon_aibot ga kiring va ro'yxatdan o'ting — parol shart emas.</p></div>
-      <div class="step"><span class="num">2</span><div class="ic">📲</div><h3>Farzandni ulang</h3><p>Bot bir martalik kod beradi. Farzand telefoniga Qalqon ilovasini o'rnatib, kodni kiritadi.</p></div>
-      <div class="step"><span class="num">3</span><div class="ic">🏫</div><h3>Uy va maktabni belgilang</h3><p>Xaritada ikki joyni tanlang — har kirib-chiqishda xabar Telegramingizga keladi.</p></div>
+      <div class="step"><span class="num">1</span><h3>Botni oching</h3><p>Telegramda @qalqon_aibot ga kiring va ro'yxatdan o'ting — parol shart emas.</p></div>
+      <div class="step"><span class="num">2</span><h3>Farzandni ulang</h3><p>Bot bir martalik kod beradi. Farzand telefoniga Qalqon ilovasini o'rnatib, kodni kiritadi.</p></div>
+      <div class="step"><span class="num">3</span><h3>Uy va maktabni belgilang</h3><p>Xaritada ikki joyni tanlang — har kirib-chiqishda xabar Telegramingizga keladi.</p></div>
     </div>
   </div></section>
 
@@ -262,20 +206,20 @@
     <h2>Har biri bitta savolga javob: "Farzandim hozir yaxshimi?"</h2>
     <p class="sub">Ko'p tugma emas — kerakli paytda kerakli xabar.</p>
     <div class="feats">
-      <div class="feat"><div class="ic">🏫</div><h3>Maktabga yetdi, uyga qaytdi</h3><p>Uy, maktab, to'garak — hududga kirganda va chiqqanda xabar. Bino ichidagi noaniq GPS yolg'on "chiqdi" bermaydi.</p></div>
-      <div class="feat"><div class="ic">🗺️</div><h3>Xarita va kun marshruti</h3><p>Hozir qayerda va bugun qayerlarda bo'lgani — har o'lchovning vaqti va aniqligi bilan.</p></div>
-      <div class="feat"><div class="ic">🆘</div><h3>Bir tugmada SOS</h3><p>"Olib keting", "Maktabdaman" yoki SOS — joylashuvi bilan darhol sizga.</p></div>
-      <div class="feat new"><div class="ic">👨‍👩‍👧</div><h3>Ota va ona birga <span class="tag">YANGI</span></h3><p>Onani bitta havola bilan qo'shing — barcha xabarlar ikkalangizga ham keladi.</p></div>
-      <div class="feat"><div class="ic">📱</div><h3>Ekran vaqti</h3><p>Qaysi ilovada qancha vaqt o'tdi — ta'qiqlash uchun emas, muvozanat haqida suhbat uchun.</p></div>
-      <div class="feat"><div class="ic">🎓</div><h3>AI repetitor</h3><p>1–11-sinf darsliklari bo'yicha yordam: tayyor javob emas, o'zi topishga yo'naltiradi.</p></div>
+      <div class="feat"><h3>Maktabga yetdi, uyga qaytdi</h3><p>Uy, maktab, to'garak — hududga kirganda va chiqqanda xabar. Bino ichidagi noaniq GPS yolg'on "chiqdi" bermaydi.</p></div>
+      <div class="feat"><h3>Xarita va kun marshruti</h3><p>Hozir qayerda va bugun qayerlarda bo'lgani — har o'lchovning vaqti va aniqligi bilan.</p></div>
+      <div class="feat"><h3>Bir tugmada SOS</h3><p>"Olib keting", "Maktabdaman" yoki SOS — joylashuvi bilan darhol sizga.</p></div>
+      <div class="feat new"><h3>Ota va ona birga <span class="tag">YANGI</span></h3><p>Onani bitta havola bilan qo'shing — barcha xabarlar ikkalangizga ham keladi.</p></div>
+      <div class="feat"><h3>Ekran vaqti</h3><p>Qaysi ilovada qancha vaqt o'tdi — ta'qiqlash uchun emas, muvozanat haqida suhbat uchun.</p></div>
+      <div class="feat"><h3>AI repetitor</h3><p>1–11-sinf darsliklari bo'yicha yordam: tayyor javob emas, o'zi topishga yo'naltiradi.</p></div>
     </div>
   </div></section>
 
   <section><div class="wrap split">
     <div class="studio" aria-hidden="true">
-      <div class="scr p-a"><img src="assets/ilova-1.webp" alt="" width="360" height="740"></div>
-      <div class="scr p-b"><img src="assets/ilova-3.webp" alt="" width="360" height="740"></div>
-      <div class="link">🔗 Bitta havola</div>
+      <div class="scr p-a"><img src="assets/ilova-1.webp" alt="" width="360" height="740" loading="lazy"></div>
+      <div class="scr p-b"><img src="assets/ilova-3.webp" alt="" width="360" height="740" loading="lazy"></div>
+      <div class="link">Bitta havola</div>
     </div>
     <div>
       <div class="eyebrow">Butun oila</div>
@@ -295,14 +239,14 @@
     <p class="sub">Farzand ilova borligini biladi va nima yuborilayotganini ko'radi. Shuning uchun uni o'chirishga urinmaydi.</p>
     <div class="trust">
       <div class="panel yes"><h3>Nima qilamiz</h3><ul><li>Joylashuvni faqat oilangizga ko'rsatamiz</li><li>Farzandga qaysi ma'lumot ketayotganini ko'rsatamiz</li><li>Hisobni bir bosishda butunlay o'chirish imkonini beramiz</li></ul></div>
-      <div class="panel no"><h3>Nima qilmaymiz</h3><ul><li>Yozishmalarni o'qimaymiz, ekranni yozmaymiz</li><li>Mikrofon va kamerani ishlatmaymiz, ikonkani yashirmaymiz</li><li>Ma'lumotni hech kimga sotmaymiz</li></ul></div>
+      <div class="panel no"><h3>Nima qilmaymiz</h3><ul><li>Yozishmalarni o'qimaymiz, ekranni yozmaymiz</li><li>Atrofni yashirincha tinglamaymiz va suratga olmaymiz, ikonkani yashirmaymiz</li><li>Ma'lumotni hech kimga sotmaymiz</li></ul></div>
     </div>
   </div></section>
 
   <section id="savollar"><div class="wrap" style="max-width:860px">
     <div class="eyebrow">Savollar</div>
     <h2>Ko'p beriladigan savollar</h2>
-    <details><summary>Bu pullikmi?</summary><p>Boshlash bepul. Bepul tarifda bitta farzand va asosiy xabarlar ishlaydi, jonli kuzatuv 2 soatgacha. Pro tarifda jonli kuzatuv 8 soatgacha va 30 kunlik yo'l tarixi.</p></details>
+    <details><summary>Bu pullikmi?</summary><p>Hozircha hamma uchun bepul, Pro imkoniyatlari ham ochiq. Pullik tarif paydo bo'lsa, oldindan aytamiz.</p></details>
     <details><summary>Farzandimning telefoni iPhone bo'lsa-chi?</summary><p>Hozircha farzand ilovasi Android uchun. iPhone'da farzand Telegram orqali jonli joylashuvini ulashishi mumkin — bot uni ham qabul qiladi.</p></details>
     <details><summary>Bino ichida joylashuv noaniq bo'lmaydimi?</summary><p>Bino ichida telefon GPS'ni yo'qotadi va xato 100–200 metrgacha oshadi. Qalqon buni hisobga oladi: noaniq o'lchovdan yolg'on "chiqdi" xabarini bermaydi, kirishni esa ketma-ket o'lchovlar bilan tasdiqlaydi.</p></details>
     <details><summary>Ma'lumotlarim qayerda saqlanadi?</summary><p>Himoyalangan serverda, faqat sizning oilangiz uchun. Batafsil — <a href="privacy-policy.html">maxfiylik siyosatida</a>.</p></details>
@@ -310,10 +254,10 @@
 
   <section style="padding-top:0"><div class="wrap">
     <div class="final">
-      <img src="assets/qalqon-qoriqchi.webp" alt="" aria-hidden="true">
+      <img src="assets/qalqon-qoriqchi.webp" alt="" aria-hidden="true" loading="lazy">
       <h2>Bugun boshlang — ertaga ertalab xotirjam bo'ling</h2>
       <p>Botni oching, farzandni ulang va ertaga birinchi "maktabga yetdi" xabarini oling.</p>
-      <a class="btn" href="https://t.me/qalqon_aibot">✈️ @qalqon_aibot ni ochish</a>
+      <a class="btn" href="https://t.me/qalqon_aibot">@qalqon_aibot ni ochish</a>
     </div>
   </div></section>
 </main>
@@ -325,9 +269,9 @@
     <h2>Три шага — и завтра утром первое уведомление</h2>
     <p class="sub">Без сложных настроек. В среднем 5 минут.</p>
     <div class="steps">
-      <div class="step"><span class="num">1</span><div class="ic">✈️</div><h3>Откройте бота</h3><p>Зайдите в @qalqon_aibot в Telegram и зарегистрируйтесь — пароль не нужен.</p></div>
-      <div class="step"><span class="num">2</span><div class="ic">📲</div><h3>Подключите ребёнка</h3><p>Бот выдаст одноразовый код. Ребёнок устанавливает Qalqon и вводит код.</p></div>
-      <div class="step"><span class="num">3</span><div class="ic">🏫</div><h3>Отметьте дом и школу</h3><p>Выберите два места на карте — о каждом входе и выходе придёт сообщение.</p></div>
+      <div class="step"><span class="num">1</span><h3>Откройте бота</h3><p>Зайдите в @qalqon_aibot в Telegram и зарегистрируйтесь — пароль не нужен.</p></div>
+      <div class="step"><span class="num">2</span><h3>Подключите ребёнка</h3><p>Бот выдаст одноразовый код. Ребёнок устанавливает Qalqon и вводит код.</p></div>
+      <div class="step"><span class="num">3</span><h3>Отметьте дом и школу</h3><p>Выберите два места на карте — о каждом входе и выходе придёт сообщение.</p></div>
     </div>
   </div></section>
 
@@ -336,20 +280,20 @@
     <h2>Каждая отвечает на вопрос: «С ребёнком сейчас всё хорошо?»</h2>
     <p class="sub">Не много кнопок — а нужное сообщение в нужный момент.</p>
     <div class="feats">
-      <div class="feat"><div class="ic">🏫</div><h3>Дошёл до школы, вернулся домой</h3><p>Дом, школа, кружок — сообщение при входе и выходе. Неточный GPS в здании не даёт ложного «вышел».</p></div>
-      <div class="feat"><div class="ic">🗺️</div><h3>Карта и маршрут дня</h3><p>Где сейчас и где был сегодня — со временем и точностью каждого замера.</p></div>
-      <div class="feat"><div class="ic">🆘</div><h3>SOS одной кнопкой</h3><p>«Заберите меня», «Я в школе» или SOS — сразу вам, с геолокацией.</p></div>
-      <div class="feat new"><div class="ic">👨‍👩‍👧</div><h3>Папа и мама вместе <span class="tag">НОВОЕ</span></h3><p>Добавьте маму одной ссылкой — все уведомления придут вам обоим.</p></div>
-      <div class="feat"><div class="ic">📱</div><h3>Экранное время</h3><p>Сколько времени в каких приложениях — не для запретов, а для разговора о балансе.</p></div>
-      <div class="feat"><div class="ic">🎓</div><h3>AI-репетитор</h3><p>Помощь по учебникам 1–11 классов: не готовый ответ, а подсказка, как найти его самому.</p></div>
+      <div class="feat"><h3>Дошёл до школы, вернулся домой</h3><p>Дом, школа, кружок — сообщение при входе и выходе. Неточный GPS в здании не даёт ложного «вышел».</p></div>
+      <div class="feat"><h3>Карта и маршрут дня</h3><p>Где сейчас и где был сегодня — со временем и точностью каждого замера.</p></div>
+      <div class="feat"><h3>SOS одной кнопкой</h3><p>«Заберите меня», «Я в школе» или SOS — сразу вам, с геолокацией.</p></div>
+      <div class="feat new"><h3>Папа и мама вместе <span class="tag">НОВОЕ</span></h3><p>Добавьте маму одной ссылкой — все уведомления придут вам обоим.</p></div>
+      <div class="feat"><h3>Экранное время</h3><p>Сколько времени в каких приложениях — не для запретов, а для разговора о балансе.</p></div>
+      <div class="feat"><h3>AI-репетитор</h3><p>Помощь по учебникам 1–11 классов: не готовый ответ, а подсказка, как найти его самому.</p></div>
     </div>
   </div></section>
 
   <section><div class="wrap split">
     <div class="studio" aria-hidden="true">
-      <div class="scr p-a"><img src="assets/ilova-1.webp" alt="" width="360" height="740"></div>
-      <div class="scr p-b"><img src="assets/ilova-3.webp" alt="" width="360" height="740"></div>
-      <div class="link">🔗 Одна ссылка</div>
+      <div class="scr p-a"><img src="assets/ilova-1.webp" alt="" width="360" height="740" loading="lazy"></div>
+      <div class="scr p-b"><img src="assets/ilova-3.webp" alt="" width="360" height="740" loading="lazy"></div>
+      <div class="link">Одна ссылка</div>
     </div>
     <div>
       <div class="eyebrow">Вся семья</div>
@@ -369,14 +313,14 @@
     <p class="sub">Ребёнок знает о приложении и видит, что отправляется. Поэтому ему незачем его отключать.</p>
     <div class="trust">
       <div class="panel yes"><h3>Что мы делаем</h3><ul><li>Показываем геолокацию только вашей семье</li><li>Показываем ребёнку, какие данные отправляются</li><li>Даём удалить аккаунт полностью в один клик</li></ul></div>
-      <div class="panel no"><h3>Чего мы не делаем</h3><ul><li>Не читаем переписку и не записываем экран</li><li>Не используем микрофон и камеру, не прячем иконку</li><li>Никому не продаём данные</li></ul></div>
+      <div class="panel no"><h3>Чего мы не делаем</h3><ul><li>Не читаем переписку и не записываем экран</li><li>Не подслушиваем и не снимаем тайно, не прячем иконку</li><li>Никому не продаём данные</li></ul></div>
     </div>
   </div></section>
 
   <section id="savollar-ru"><div class="wrap" style="max-width:860px">
     <div class="eyebrow">Вопросы</div>
     <h2>Частые вопросы</h2>
-    <details><summary>Это платно?</summary><p>Начать можно бесплатно. Бесплатный тариф — один ребёнок и основные уведомления, живое отслеживание до 2 часов. Pro — живое отслеживание до 8 часов и история маршрутов за 30 дней.</p></details>
+    <details><summary>Это платно?</summary><p>Сейчас бесплатно для всех, включая возможности Pro. О появлении платного тарифа предупредим заранее.</p></details>
     <details><summary>А если у ребёнка iPhone?</summary><p>Пока приложение для ребёнка есть только на Android. С iPhone ребёнок может делиться живой геолокацией через Telegram — бот её принимает.</p></details>
     <details><summary>Внутри здания геолокация не будет неточной?</summary><p>В здании телефон теряет GPS, и ошибка растёт до 100–200 метров. Qalqon это учитывает: не шлёт ложное «вышел» по неточному замеру, а вход подтверждает несколькими замерами подряд.</p></details>
     <details><summary>Где хранятся мои данные?</summary><p>На защищённом сервере, только для вашей семьи. Подробнее — в <a href="privacy-policy.html?lang=ru">политике конфиденциальности</a>.</p></details>
@@ -384,10 +328,10 @@
 
   <section style="padding-top:0"><div class="wrap">
     <div class="final">
-      <img src="assets/qalqon-qoriqchi.webp" alt="" aria-hidden="true">
+      <img src="assets/qalqon-qoriqchi.webp" alt="" aria-hidden="true" loading="lazy">
       <h2>Начните сегодня — будьте спокойны завтра утром</h2>
       <p>Откройте бота, подключите ребёнка и получите первое «дошёл до школы» уже завтра.</p>
-      <a class="btn" href="https://t.me/qalqon_aibot">✈️ Открыть @qalqon_aibot</a>
+      <a class="btn" href="https://t.me/qalqon_aibot">Открыть @qalqon_aibot</a>
     </div>
   </div></section>
 </main>
@@ -399,9 +343,9 @@
     <h2>Three steps — and your first alert tomorrow morning</h2>
     <p class="sub">No complicated setup. About 5 minutes.</p>
     <div class="steps">
-      <div class="step"><span class="num">1</span><div class="ic">✈️</div><h3>Open the bot</h3><p>Go to @qalqon_aibot in Telegram and sign up — no password needed.</p></div>
-      <div class="step"><span class="num">2</span><div class="ic">📲</div><h3>Connect your child</h3><p>The bot gives a one-time code. Your child installs Qalqon and enters it.</p></div>
-      <div class="step"><span class="num">3</span><div class="ic">🏫</div><h3>Mark home and school</h3><p>Pick two places on the map — every arrival and departure comes to your Telegram.</p></div>
+      <div class="step"><span class="num">1</span><h3>Open the bot</h3><p>Go to @qalqon_aibot in Telegram and sign up — no password needed.</p></div>
+      <div class="step"><span class="num">2</span><h3>Connect your child</h3><p>The bot gives a one-time code. Your child installs Qalqon and enters it.</p></div>
+      <div class="step"><span class="num">3</span><h3>Mark home and school</h3><p>Pick two places on the map — every arrival and departure comes to your Telegram.</p></div>
     </div>
   </div></section>
 
@@ -410,20 +354,20 @@
     <h2>Each answers one question: "Is my child okay right now?"</h2>
     <p class="sub">Not more buttons — the right message at the right moment.</p>
     <div class="feats">
-      <div class="feat"><div class="ic">🏫</div><h3>Reached school, back home</h3><p>Home, school, after-school club — a message on every arrival and departure. Imprecise indoor GPS won't fake a "left".</p></div>
-      <div class="feat"><div class="ic">🗺️</div><h3>Map and daily route</h3><p>Where they are now and where they've been today, with the time and accuracy of each reading.</p></div>
-      <div class="feat"><div class="ic">🆘</div><h3>One-tap SOS</h3><p>"Pick me up", "I'm at school" or SOS — straight to you, with location.</p></div>
-      <div class="feat new"><div class="ic">👨‍👩‍👧</div><h3>Both parents <span class="tag">NEW</span></h3><p>Add the other parent with one link — every alert reaches you both.</p></div>
-      <div class="feat"><div class="ic">📱</div><h3>Screen time</h3><p>How long in which apps — not to forbid, but to talk about balance.</p></div>
-      <div class="feat"><div class="ic">🎓</div><h3>AI tutor</h3><p>Help with grade 1–11 textbooks: not ready answers, but guidance to find them.</p></div>
+      <div class="feat"><h3>Reached school, back home</h3><p>Home, school, after-school club — a message on every arrival and departure. Imprecise indoor GPS won't fake a "left".</p></div>
+      <div class="feat"><h3>Map and daily route</h3><p>Where they are now and where they've been today, with the time and accuracy of each reading.</p></div>
+      <div class="feat"><h3>One-tap SOS</h3><p>"Pick me up", "I'm at school" or SOS — straight to you, with location.</p></div>
+      <div class="feat new"><h3>Both parents <span class="tag">NEW</span></h3><p>Add the other parent with one link — every alert reaches you both.</p></div>
+      <div class="feat"><h3>Screen time</h3><p>How long in which apps — not to forbid, but to talk about balance.</p></div>
+      <div class="feat"><h3>AI tutor</h3><p>Help with grade 1–11 textbooks: not ready answers, but guidance to find them.</p></div>
     </div>
   </div></section>
 
   <section><div class="wrap split">
     <div class="studio" aria-hidden="true">
-      <div class="scr p-a"><img src="assets/ilova-1.webp" alt="" width="360" height="740"></div>
-      <div class="scr p-b"><img src="assets/ilova-3.webp" alt="" width="360" height="740"></div>
-      <div class="link">🔗 One link</div>
+      <div class="scr p-a"><img src="assets/ilova-1.webp" alt="" width="360" height="740" loading="lazy"></div>
+      <div class="scr p-b"><img src="assets/ilova-3.webp" alt="" width="360" height="740" loading="lazy"></div>
+      <div class="link">One link</div>
     </div>
     <div>
       <div class="eyebrow">The whole family</div>
@@ -443,14 +387,14 @@
     <p class="sub">Your child knows the app is there and sees what is sent. That's why they have no reason to switch it off.</p>
     <div class="trust">
       <div class="panel yes"><h3>What we do</h3><ul><li>Show location only to your family</li><li>Show your child what data is being sent</li><li>Let you delete your account completely in one tap</li></ul></div>
-      <div class="panel no"><h3>What we never do</h3><ul><li>Read messages or record the screen</li><li>Use the microphone or camera, or hide the icon</li><li>Sell data to anyone</li></ul></div>
+      <div class="panel no"><h3>What we never do</h3><ul><li>Read messages or record the screen</li><li>Secretly listen or take photos, or hide the icon</li><li>Sell data to anyone</li></ul></div>
     </div>
   </div></section>
 
   <section id="savollar-en"><div class="wrap" style="max-width:860px">
     <div class="eyebrow">FAQ</div>
     <h2>Frequently asked questions</h2>
-    <details><summary>Is it paid?</summary><p>You can start for free. The free plan covers one child and the core alerts, with up to 2 hours of live tracking. Pro adds up to 8 hours of live tracking and 30 days of route history.</p></details>
+    <details><summary>Is it paid?</summary><p>Free for everyone right now, Pro features included. If a paid plan appears, we will tell you in advance.</p></details>
     <details><summary>What if my child has an iPhone?</summary><p>The child app is Android-only for now. On iPhone, your child can share live location through Telegram — the bot accepts it too.</p></details>
     <details><summary>Isn't location inaccurate indoors?</summary><p>Indoors the phone loses GPS and the error grows to 100–200 m. Qalqon accounts for it: no false "left" alert from an imprecise reading, and arrival is confirmed by consecutive readings.</p></details>
     <details><summary>Where is my data stored?</summary><p>On a protected server, for your family only. Details in the <a href="privacy-policy.html?lang=en">privacy policy</a>.</p></details>
@@ -458,20 +402,20 @@
 
   <section style="padding-top:0"><div class="wrap">
     <div class="final">
-      <img src="assets/qalqon-qoriqchi.webp" alt="" aria-hidden="true">
+      <img src="assets/qalqon-qoriqchi.webp" alt="" aria-hidden="true" loading="lazy">
       <h2>Start today — feel calm tomorrow morning</h2>
       <p>Open the bot, connect your child and get your first "reached school" tomorrow.</p>
-      <a class="btn" href="https://t.me/qalqon_aibot">✈️ Open @qalqon_aibot</a>
+      <a class="btn" href="https://t.me/qalqon_aibot">Open @qalqon_aibot</a>
     </div>
   </div></section>
 </main>
 
 <footer class="wrap">
   <div class="ijtimoiy">
-    <a href="https://t.me/aibotqalqon">✈️ Telegram</a>
-    <a href="https://instagram.com/qalqon_ai">📸 Instagram</a>
-    <a href="https://youtube.com/@qalqon_ai">▶️ YouTube</a>
-    <a href="/fon/">📱 Telefon ilovani o'chirmasin</a>
+    <a href="https://t.me/aibotqalqon">Telegram</a>
+    <a href="https://instagram.com/qalqon_ai">Instagram</a>
+    <a href="https://youtube.com/@qalqon_ai">YouTube</a>
+    <a href="/fon/">Telefon ilovani o'chirmasin</a>
   </div>
   <div class="foot">
     <nav>
@@ -484,6 +428,56 @@
   </div>
 </footer>
 
+<script>
+  // Stol: surish joyi -> bekat (--i). Qolgan harakatni CSS transition bajaradi.
+  (function () {
+    var film = document.getElementById('film'), ekran = document.getElementById('ekran');
+    var olish = function (s) { return [].slice.call(ekran.querySelectorAll(s)); };
+    var matn = olish('.matn'), nav = olish('.bekatlar button'), bolak = olish('.stol picture');
+    var N = nav.length, i = -1, kutmoqda = 0, tozala = 0;
+
+    // Faqat yo'ldagi va qo'shni bo'laklar chiziladi — video xotira tejaladi.
+    function bolaklar(a, b) {
+      bolak.forEach(function (p, n) { p.classList.toggle('bor', n >= Math.min(a, b) - 1 && n <= Math.max(a, b) + 2); });
+    }
+    function kor(k) {
+      if (k === i) return;
+      var eski = i < 0 ? k : i;
+      i = k;
+      bolaklar(eski, k);
+      clearTimeout(tozala);
+      tozala = setTimeout(function () { bolaklar(i, i); }, 1700);
+      ekran.dataset.i = k;
+      ekran.style.setProperty('--i', k);
+      ekran.style.setProperty('--kut', '.75s');
+      matn.forEach(function (m, j) { m.classList.toggle('on', j === k); m.inert = j !== k; });
+      nav.forEach(function (b, j) { if (j === k) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+    }
+    function balandlik() { return film.offsetHeight - innerHeight; }
+    function hisob() {
+      kutmoqda = 0;
+      var h = balandlik();
+      kor(Math.max(0, Math.min(N - 1, Math.round(scrollY / h * (N - 1)))));
+      document.body.classList.toggle('past', scrollY > h + innerHeight - 90);
+    }
+    function bor(k) { scrollTo({ top: balandlik() * k / (N - 1), behavior: 'instant' }); }
+    addEventListener('scroll', function () { if (!kutmoqda) kutmoqda = requestAnimationFrame(hisob); }, { passive: true });
+    addEventListener('resize', hisob);
+    nav.forEach(function (b, k) { b.onclick = function () { bor(k); }; });
+    addEventListener('keydown', function (e) {
+      var d = { ArrowDown: 1, ArrowRight: 1, PageDown: 1, ArrowUp: -1, ArrowLeft: -1, PageUp: -1 }[e.key];
+      if (!d || e.altKey || e.ctrlKey || e.metaKey || scrollY > balandlik() + 4) return;
+      var k = i + d;
+      if (k >= 0 && k < N) { e.preventDefault(); bor(k); }
+    });
+    hisob();
+    // Hamma bo'lak oldindan ochib qo'yiladi: surilganda bo'sh joy ko'rinmasin.
+    addEventListener('load', function () {
+      Promise.all(bolak.map(function (p) { var m = p.querySelector('img'); return m.decode ? m.decode().catch(function () {}) : 0; }))
+        .then(function () { document.body.dataset.tayyor = 1; });
+    });
+  })();
+</script>
 <script src="assets/docs.js?v=2"></script>
 <script src="assets/stat.js?v=1" defer></script>
 <script>
